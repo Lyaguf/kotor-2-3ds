@@ -10,6 +10,27 @@ Deckwalk is an unofficial port of *Star Wars: Knights of the Old Republic II –
 
 > The CIA installs the engine, not the game. You'll need your own English PC copy of KOTOR II to prepare the SD card. You don't need to compile anything.
 
+## Screenshots
+
+Captured in Azahar with both 3DS screens visible. Select a screenshot to view it at full size.
+
+<p align="center">
+  <img src="screenshots/ebon-hawk.png" width="32%" alt="T3-M4 in the Ebon Hawk's main hold, with the minimap and party on the touch screen">
+  <img src="screenshots/character-creation.png" width="32%" alt="Choosing the Exile's portrait and Jedi class">
+  <img src="screenshots/peragus.png" width="32%" alt="A medical officer's recording on Peragus, with dialogue on the touch screen">
+</p>
+
+<details>
+<summary>Equipment, quest journal and area map</summary>
+
+<p align="center">
+  <img src="screenshots/equipment.png" width="32%" alt="T3-M4's equipment with the droid shock arm selected">
+  <img src="screenshots/journal.png" width="32%" alt="The journal entry for Save the Ebon Hawk">
+  <img src="screenshots/area-map.png" width="32%" alt="The Ebon Hawk's interior map and zoom controls">
+</p>
+
+</details>
+
 ## Installation
 
 ### 1. Prepare the game on Windows

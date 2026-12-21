@@ -28,6 +28,9 @@
 !/menu/chime.wav
 /.github/*
 !/.github/README.md
+!/.github/screenshots/
+/.github/screenshots/*
+!/.github/screenshots/*.png
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/release.yml
