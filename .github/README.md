@@ -20,6 +20,16 @@ Captured in Azahar with both 3DS screens visible. Select a screenshot to view it
   <img src="screenshots/peragus.png" width="32%" alt="A medical officer's recording on Peragus, with dialogue on the touch screen">
 </p>
 
+### Party combat
+
+The top screen shows the fight. On the touch screen, select an enemy, switch party members or queue attacks while paused.
+
+<p align="center">
+  <img src="screenshots/telos-crossfire.png" width="32%" alt="Blaster fire between the party and three HK-50s on Citadel Station">
+  <img src="screenshots/dantooine-ambush.png" width="32%" alt="The Dantooine ambush paused with Flurry and Attack queued against an HK-50">
+  <img src="screenshots/dxun-zakkeg.png" width="32%" alt="Atton, the Exile and Kreia facing a Zakkeg in the Dxun jungle">
+</p>
+
 <details>
 <summary>Equipment, quest journal and area map</summary>
 
