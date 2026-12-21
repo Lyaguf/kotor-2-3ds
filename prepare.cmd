@@ -21,15 +21,17 @@ python -c "import numpy, PIL, miniaudio, av, audioop" >nul 2>&1 || (
   echo For Python 3.13 and newer also run: python -m pip install audioop-lts
   goto fail
 )
-python tools\pack.py --game "%GAME%" %MOD% --output "3ds\Deckwalk\scene.bin" || goto fail
-python tools\movies.py --game "%GAME%" %MOD% --output "3ds\Deckwalk\movies" || goto fail
-python tools\soundtrack.py --game "%GAME%" %MOD% --output "3ds\Deckwalk\audio" || goto fail
-echo Optional text pack: python tools\language.py --scene "3ds\Deckwalk\scene.bin" --tlk "translated\dialog.tlk" --language ru
-echo Optional voices: python tools\soundtrack.py --voice-source "alternate\StreamVoice" --language ru --output "3ds\Deckwalk\audio"
+set "TOOLS=."
+if exist "tools\pack.py" set "TOOLS=tools"
+python "%TOOLS%\pack.py" --game "%GAME%" %MOD% --output "3ds\Deckwalk\scene.bin" || goto fail
+python "%TOOLS%\movies.py" --game "%GAME%" %MOD% --output "3ds\Deckwalk\movies" || goto fail
+python "%TOOLS%\soundtrack.py" --game "%GAME%" %MOD% --output "3ds\Deckwalk\audio" || goto fail
+echo Optional text pack: python "%TOOLS%\language.py" --scene "3ds\Deckwalk\scene.bin" --tlk "translated\dialog.tlk" --language ru
+echo Optional voices: python "%TOOLS%\soundtrack.py" --voice-source "alternate\StreamVoice" --language ru --output "3ds\Deckwalk\audio"
 echo English PC audio is the default.
 echo Audio requires the DSP firmware from your system at 3ds\dspfirm.cdc.
 echo Copy the 3ds folder to the root of your SD card. Keep scene.bin there even if using the CIA.
-echo Launch Deckwalk with Homebrew Launcher or install cias\Deckwalk.cia on your homebrew system.
+echo Install Deckwalk.cia from the GitHub release or scan its QR code with FBI.
 if "%~1"=="" pause
 exit /b 0
 :fail

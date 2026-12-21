@@ -1,6 +1,7 @@
 # The working directory can live inside a PC game installation. Default deny.
 /*
 !/.gitignore
+!/LICENSE
 !/.github/
 !/*.c
 !/*.h

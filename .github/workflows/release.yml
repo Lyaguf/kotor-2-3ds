@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Test text conversion
@@ -35,14 +35,24 @@ jobs:
         run: |
           python3 release.py
           cp build/Deckwalk.cia Deckwalk.cia
-          sha256sum Deckwalk.cia Deckwalk.zip > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          sha256sum Deckwalk.cia > SHA256SUMS
+      - name: Generate the versioned direct-install QR
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo 'segno==1.6.6 --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7' > "$RUNNER_TEMP/qr.txt"
+          python3 -m pip install --target "$RUNNER_TEMP/qr" --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/qr.txt"
+          PYTHONPATH="$RUNNER_TEMP/qr" python3 - <<'PY'
+          import os, segno
+          url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['GITHUB_REF_NAME']}/Deckwalk.cia"
+          segno.make_qr(url, error='m').save('Deckwalk-QR.png', scale=8, border=4)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Deckwalk
           if-no-files-found: error
           path: |
             Deckwalk.cia
-            Deckwalk.zip
+            Deckwalk-QR.png
             SHA256SUMS
 
   publish:
@@ -52,7 +62,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Deckwalk
       - name: Publish tagged build
@@ -60,6 +70,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" Deckwalk.cia Deckwalk.zip SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Deckwalk $GITHUB_REF_NAME" \
-            --notes 'First install: download Deckwalk.zip, extract it, then use prepare.cmd with your own English PC game and optional TSLRCM. The standalone CIA requires prepared SD data. No game assets or firmware included. See the repository README for setup and language packs.'
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          assets="$base/releases/download/$GITHUB_REF_NAME"
+          cat > notes.md <<EOF
+          [Download Deckwalk.cia]($assets/Deckwalk.cia) or open **FBI → Remote Install → Scan QR Code** on your New 3DS.
+          
+          ![QR code for Deckwalk.cia]($assets/Deckwalk-QR.png)
+          
+          **Engine only.** [Prepare your SD card]($base#readme) from your own English PC installation and optional TSLRCM. No game files or firmware are included. [MIT license]($base/blob/$GITHUB_REF_NAME/LICENSE) · [Runtime notices]($base/tree/$GITHUB_REF_NAME/notices)
+          
+          SHA-256: $(cut -d' ' -f1 SHA256SUMS)
+          EOF
+          gh release create "$GITHUB_REF_NAME" Deckwalk.cia Deckwalk-QR.png \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Deckwalk $GITHUB_REF_NAME" --notes-file notes.md
