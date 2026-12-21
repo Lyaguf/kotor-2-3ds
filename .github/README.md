@@ -1,39 +1,112 @@
-# Deckwalk — KOTOR II on New Nintendo 3DS
+<p align="center">
+  <img src="../menu/deck-banner.png" alt="Deckwalk" width="256" height="128">
+</p>
 
-An unofficial homebrew engine and PC data converter for *Knights of the Old Republic II: The Sith Lords*. Targets New 3DS and New 2DS XL. Supports the English PC game and TSLRCM. This is a work in progress, not an official release or a guarantee that every quest, cutscene or mod works.
+# KOTOR II for New Nintendo 3DS
 
-**[Download Deckwalk.cia](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk.cia)** or open [the latest release](https://github.com/Lyaguf/kotor-2-3ds/releases/latest) and scan its QR code with **FBI → Remote Install → Scan QR Code**. The CIA contains the engine only. First install? Prepare your SD card below.
+Deckwalk is an unofficial port of *Star Wars: Knights of the Old Republic II – The Sith Lords* for **New 3DS, New 3DS XL and New 2DS XL**. Play the English PC campaign with or without The Sith Lords Restored Content Mod (TSLRCM).
 
-## Install
+**[Download CIA](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk.cia)** · **[Scan QR code](https://github.com/Lyaguf/kotor-2-3ds/releases/latest)** · [Report a bug](https://github.com/Lyaguf/kotor-2-3ds/issues/new)
 
-1. Install your own English PC copy. For restored content use a matching English TSLRCM installation. Keep different language editions separate.
-2. Download **Source code (zip)** from the same GitHub release and extract it on your PC. It includes the conversion tools; no compilation is needed. Install Python 3.12 and run `python -m pip install numpy Pillow miniaudio av` (also install `audioop-lts` for Python 3.13+).
-3. Drag the PC game folder containing `chitin.key` onto `prepare.cmd`. It detects English Steam Workshop TSLRCM. For a separate mod folder run `prepare.cmd "path to game" "path to TSLRCM"`. Allow room for the converted campaign, movies and audio.
-4. Copy the resulting `3ds` folder to the SD root. Keep `/3ds/Deckwalk/scene.bin`, `movies/` and `audio/` there even when installing the CIA. For sound, dump your own system's DSP firmware to `/3ds/dspfirm.cdc`.
-5. Install `Deckwalk.cia` or scan the release QR with FBI, then launch Deckwalk from the HOME Menu. Back up `/3ds/Deckwalk/` before upgrading. Keep the same PC and mod versions for existing saves.
+> The CIA installs the engine, not the game. You'll need your own English PC copy of KOTOR II to prepare the SD card. You don't need to compile anything.
 
-The Circle Pad moves, the C Stick aims the camera, A interacts and START opens options. Read a terminal result, then press A or tap Continue for the command list. Tap a command to highlight it and tap again to confirm.
+## Installation
 
-## Русский текст
+### 1. Prepare the game on Windows
 
-Для перевода кампании нужен собственный `dialog.tlk` от той же версии игры и модификации, например [русской TSLRCM от Drazgar](https://tesall.club/files/file/11160-the-sith-lords-restored-content-mod/). Не устанавливайте русскую версию поверх английской. Сначала подготовьте данные из английской версии. Из папки распакованного архива выполните:
+Download **Source code (zip)** from the [latest release](https://github.com/Lyaguf/kotor-2-3ds/releases/latest) and extract it. This archive contains the converter, `prepare.cmd`.
+
+Install [Python 3.12](https://www.python.org/downloads/windows/) and run this in Command Prompt:
+
+```bat
+python -m pip install numpy Pillow miniaudio av
+```
+
+Drag the KOTOR II installation folder onto `prepare.cmd`. Choose the folder containing `chitin.key`, not the game executable. Wait for the converter to finish creating the `3ds` folder.
+
+<details>
+<summary>Using TSLRCM or Python 3.13 and newer</summary>
+
+The converter detects the [English Steam Workshop edition of TSLRCM](https://steamcommunity.com/sharedfiles/filedetails/?id=485537937) automatically. If you keep the mod in a separate folder, open Command Prompt in the extracted folder and pass both paths:
+
+```bat
+prepare.cmd "D:\Games\KOTOR II" "D:\Mods\TSLRCM"
+```
+
+For Python 3.13 or newer, also run `python -m pip install audioop-lts` before conversion.
+
+</details>
+
+### 2. Copy the files to your SD card
+
+Merge the generated `3ds` folder into the root of your SD card. For sound, dump the DSP firmware from your own console. The layout should look like this:
+
+```text
+SD:/3ds/
+├── Deckwalk/
+│   ├── scene.bin
+│   ├── audio/
+│   └── movies/
+└── dspfirm.cdc
+```
+
+### 3. Install Deckwalk
+
+Open **FBI → Remote Install → Scan QR Code** and scan the image on the [release page](https://github.com/Lyaguf/kotor-2-3ds/releases/latest). Alternatively, copy `Deckwalk.cia` to your SD card and install it with FBI. Launch **Deckwalk** from the HOME Menu.
+
+**Updating?** Back up `SD:/3ds/Deckwalk/` first. Keep the same game and mod versions for existing saves. If a release requires new game data, run the matching converter again.
+
+## Controls
+
+| Action | Control |
+| --- | --- |
+| Move / run | Circle Pad / hold **B** while moving |
+| Look around / switch camera | C Stick / **SELECT** |
+| Interact / cycle targets | **A** / D-pad right |
+| Journal / inventory | **X** / **Y** |
+| Map / character | **ZL** / **ZR** |
+| Pause combat | **L** |
+| Switch party member | Tap a companion on the lower screen |
+| Save, load or change settings | **START** |
+
+## Optional setup
+
+<details>
+<summary>Русский текст и озвучка</summary>
+
+Сначала подготовьте файлы из английской версии игры. Для перевода кампании нужен русский `dialog.tlk` от той же версии игры и мода. Если вы играете с TSLRCM, подойдёт [русская версия мода от Drazgar](https://tesall.club/files/file/11160-the-sith-lords-restored-content-mod/). Держите её отдельно от английской установки.
+
+Откройте командную строку в папке с `prepare.cmd` и укажите путь к своему `dialog.tlk`:
 
 ```bat
 python language.py --scene 3ds\Deckwalk\scene.bin --tlk "D:\Russian\dialog.tlk" --language ru
 ```
 
-Скопируйте `3ds/Deckwalk/languages/ru.dwl` на SD-карту и выберите русский язык в настройках. Без этого файла переведены только интерфейс и часть пролога. Для реплик, записанных непосредственно в файлах мода, можно добавить `--inline path.json` (словарь английских строк и их переводов в UTF-8). Имена сверены с [русской Вукипедией](https://starwars.fandom.com/ru/wiki/Митра_Сурик). По умолчанию озвучка английская. Свою дорожку можно подготовить отдельно:
+Скопируйте папку `3ds\Deckwalk\languages` в `SD:/3ds/Deckwalk/` и выберите **Language → Русский** в главном меню. Без `ru.dwl` переведены только интерфейс и часть пролога. Для реплик, которые хранятся в самом моде, а не в `dialog.tlk`, можно добавить `--inline path.json` со словарём переводов в UTF-8.
+
+По умолчанию озвучка английская. Если у вас есть русская озвучка, подготовьте её отдельно и скопируйте новые файлы из `audio` в одноимённую папку на SD-карте:
 
 ```bat
 python soundtrack.py --voice-source "D:\Russian\StreamVoice" --language ru --output 3ds\Deckwalk\audio
 ```
 
-## Build and release
+</details>
 
-Use Python 3.10+, Docker (Linux containers), [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0) on PATH. Run `python release.py` from the source directory. No PC game files are needed for this build. The workflow builds on `main` and on manual dispatch. Push a matching `vMAJOR.0.PATCH` tag after updating `VERSION` in `release.py` to publish a GitHub Release.
+<details>
+<summary>Build the engine from source</summary>
+
+Install Python 3.10+, Docker with Linux containers, [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Put both packaging tools on your PATH, then run `python release.py` in the source directory. The output is `build/Deckwalk.cia`. Building the engine does not require game files.
+
+The [release workflow](https://github.com/Lyaguf/kotor-2-3ds/actions/workflows/release.yml) builds on `main` and on manual dispatch. Pushing a `vMAJOR.0.PATCH` tag matching `VERSION` in `release.py` publishes the CIA and its QR code.
+
+</details>
+
+## Compatibility and bug reports
+
+This port is still in development. Scripted tests reach the ending, but not every quest branch, cutscene or minigame has been checked on hardware.
+
+When [reporting an issue](https://github.com/Lyaguf/kotor-2-3ds/issues/new), include the Deckwalk version, console or emulator, language, mods, location and steps to reproduce it. Please don't upload game files or saves.
 
 ## License
 
-Deckwalk's original code and tools are available under the [MIT License](../LICENSE). Keep the copyright and license notice when redistributing them. [Third-party components](../notices/) retain their own licenses. The public CIA carries these notices in RomFS.
-
-The MIT license does not cover Star Wars, KOTOR II, TSLRCM, third-party translations or other game material. No game data, mod files, voices, system firmware or keys are included. Do not upload converted data or saves with bug reports. Report the game/mod version, language, area, steps and hardware or emulator instead.
+Deckwalk's original code and tools are [MIT licensed](https://github.com/Lyaguf/kotor-2-3ds/blob/main/LICENSE). [Third-party components](https://github.com/Lyaguf/kotor-2-3ds/tree/main/notices) retain their own licenses. The license does not cover the game, TSLRCM, third-party translations or firmware.
