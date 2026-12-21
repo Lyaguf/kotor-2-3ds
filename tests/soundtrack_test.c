@@ -1,0 +1,143 @@
+#undef NDEBUG
+#include "soundtrack.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static int16_t pcm[8192];
+static unsigned rate, channels;
+
+static uint32_t pull(unsigned channel, unsigned frames) {
+    return soundtrackRead(channel, pcm, frames, &rate, &channels);
+}
+
+static void exercise(void) {
+    assert(soundtrackAreaTrack("DeCk", false, false) == 0);
+    assert(soundtrackAreaTrack("deck", false, true) == 1);
+    assert(soundtrackAreaTrack("deck", true, false) == 2);
+    assert(soundtrackAreaTrack("unknown", false, true) == -1);
+    soundtrackArea("deck", false, false);
+    assert(pull(4, 1) == 1 && channels == 2 && rate == 32000 && pcm[0] == 10 && pcm[1] == -10);
+    soundtrackArea("DECK", false, false); // Must not restart the music every game tick.
+    assert(pull(4, 2) == 2 && pcm[0] == 20 && pcm[2] == 30);
+    assert(pull(4, 33) == 33);
+    for (int i = 0; i < 64; ++i) assert(!pcm[i]);
+    assert(pcm[64] == 10 && pcm[65] == -10);
+    soundtrackDelay(0);
+    assert(pull(4, 3) == 3 && pcm[0] == 20 && pcm[4] == 10);
+    soundtrackArea("deck", false, true);
+    assert(pull(4, 1) == 1 && pcm[0] == 40);
+    soundtrackArea("deck", true, false);
+    assert(pull(4, 4) == 4 && pcm[0] == 50 && pcm[6] == 50);
+    soundtrackArea("deck", false, false);
+    assert(pull(6, 32) == 32 && pcm[0] == 80 && pcm[63] == -80);
+    assert(pull(4, 33) == 33 && !pcm[0] && pcm[64] == 10);
+    soundtrackVolume(.5f);
+    assert(pull(4, 1) == 1 && pcm[0] == 10 && pcm[1] == -10);
+    soundtrackTrack(-1);
+    assert(!pull(4, 1));
+
+    assert(soundtrackVoice("LiNe") == 227);
+    assert(pull(5, 4096) == 4096 && rate == 22050 && channels == 1 && pcm[4095] == 4095);
+    assert(pull(5, 4096) == 904 && pcm[0] == 4096 && pcm[903] == 4999);
+    assert(!pull(5, 1));
+    assert(soundtrackAlien(1, 0, 1) == 1 && pull(5, 1) == 1 && pcm[0] == 77);
+    assert(!soundtrackAlien(-1, 0, 0) && !soundtrackAlien(1, 1, 0));
+    assert(!soundtrackAlien(0, 0, 0));
+    assert(soundtrackLanguage("fr"));
+    assert(soundtrackVoice("line") == 1);
+    assert(pull(5, 1) == 1 && pcm[0] == -75);
+    assert(soundtrackVoice("theme") == 1 && pull(5, 1) == 1 && pcm[0] == 125);
+    assert(!soundtrackLanguage("de"));
+    assert(soundtrackVoice("line") == 227);
+    assert(!soundtrackVoice("no-recording") && !pull(5, 1));
+    assert(soundtrackLanguage("es")); // Index exists but the recording was truncated.
+    assert(soundtrackVoice("line") == 227 && pull(5, 2) == 2 && pcm[1] == 1);
+    assert(soundtrackLanguage("en"));
+
+    assert(soundtrackPlay("Hit") == 1);
+    assert(soundtrackPlay("alarm") == 1);
+    assert(pull(7, 1) == 1 && pcm[0] == 90);
+    assert(pull(6, 1) == 1 && pcm[0] == 60);
+    assert(soundtrackPlay("theme") == 1); // Steal the oldest effect, not the voice.
+    assert(pull(7, 1) == 1 && channels == 2 && pcm[0] == 10);
+    assert(!soundtrackPlay("not-there"));
+    soundtrackStop(SOUND_EFFECTS);
+    assert(!pull(6, 1) && !pull(7, 1));
+    assert(soundtrackPlay("Machine") == 1 && pull(6, 1) == 1 && pcm[0] == 60);
+    assert(soundtrackPlay("machine") == 1 && pull(7, 1) == 1 && pcm[0] == 90);
+    soundtrackArea("elsewhere", false, false);
+    assert(!soundtrackPlay("machine"));
+    assert(pull(5, 1) == 1 && pcm[0] == 2);
+    soundtrackStop(SOUND_ALL);
+    assert(!pull(5, 1));
+}
+
+// Match every streamed clip with an independently decoded PCM checksum.
+static uint32_t checksum(uint32_t sum, const uint8_t *p, size_t count) {
+    uint32_t a=sum&65535, b=sum>>16;
+    while (count) {
+        size_t n=count>4096 ? 4096 : count;
+        count-=n;
+        while (n--) { a+=*p++; b+=a; }
+        a%=65521; b%=65521;
+    }
+    return a | (b<<16);
+}
+static void campaign(void) {
+    unsigned kind, expected, frames, clips = 0, calls = 0;
+    unsigned long long bytes = 0;
+    char ref[20];
+    while (scanf("%u%*u%u%u%19s", &kind, &expected, &frames, ref) == 4) {
+        if (kind == 3) {
+            char module[12];
+            assert(scanf("%11s", module) == 1);
+            soundtrackArea(module, false, false);
+            assert(soundtrackPlay(ref));
+            ++calls;
+            continue;
+        }
+        uint32_t sum=1;
+        unsigned hz = kind == 2 ? 32000 : 22050;
+        unsigned width = kind == 2 ? 2 : 1;
+        unsigned ms = ((uint64_t)frames * 1000 + hz - 1) / hz;
+        unsigned channel = 4;
+        if (!kind) {
+            assert(soundtrackVoice(ref) == ms);
+            channel = 5;
+        } else if (kind == 1) {
+            assert(soundtrackPlay(ref) == ms);
+            channel = 6;
+        } else soundtrackMusic(ref);
+        unsigned left = frames;
+        while (left) {
+            unsigned n = left < 4096 ? left : 4096;
+            unsigned got = pull(channel, n);
+            if (!got && channel == 6) got = pull(++channel, n);
+            assert(got == n && channels == width && rate == hz);
+            sum=checksum(sum,(const uint8_t *)pcm,n*width*sizeof(*pcm));
+            left -= n;
+        }
+        if (sum!=expected) fprintf(stderr,"ADPCM mismatch: %s\n",ref);
+        assert(sum==expected);
+        if (kind != 2) assert(!pull(channel, 1));
+        soundtrackUpdate();
+        bytes += frames * width * sizeof(*pcm);
+        ++clips;
+    }
+    assert(feof(stdin) && clips);
+    printf("Checked %u clips, %llu bytes of streamed PCM, %u PlaySound calls\n", clips, bytes, calls);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "invalid")) {
+        assert(!soundtrackInit());
+        assert(!soundtrackVoice("line") && !soundtrackPlay("alarm"));
+    } else {
+        assert(soundtrackInit());
+        if (argc == 2) campaign();
+        else exercise();
+    }
+    soundtrackShutdown();
+    return 0;
+}

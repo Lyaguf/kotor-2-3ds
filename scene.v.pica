@@ -1,0 +1,19 @@
+.fvec viewProjection[4]
+.constf constants(0.0, 1.0, 0.0, 0.0)
+.out positionOut position
+.out diffuseUV texcoord0
+.out lightUV texcoord1
+.out white color
+
+.proc main
+    mov r0.xyz, v0
+    mov r0.w, constants.yyyy
+    dp4 positionOut.x, viewProjection[0], r0
+    dp4 positionOut.y, viewProjection[1], r0
+    dp4 positionOut.z, viewProjection[2], r0
+    dp4 positionOut.w, viewProjection[3], r0
+    mov diffuseUV, v1
+    mov lightUV, v2
+    mov white, constants.yyyy
+    end
+.end

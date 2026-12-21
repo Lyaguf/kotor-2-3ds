@@ -1,0 +1,65 @@
+name: Deckwalk
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test text conversion
+        run: python3 tests/test_language.py
+      - name: Install verified packaging tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -eu
+          curl -fsSL -o makerom.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip
+          curl -fsSL -o bannertool.tar.gz https://github.com/carstene1ns/3ds-bannertool/releases/download/1.2.3/bannertool-1.2.3-linux.tar.gz
+          echo '287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e  makerom.zip' | sha256sum -c -
+          echo '748519d200519db18e9fd00c332ac32f5411e41230258291e89953a76c1f7155  bannertool.tar.gz' | sha256sum -c -
+          mkdir bin
+          unzip -q makerom.zip makerom -d bin
+          tar -xzf bannertool.tar.gz -C bin --strip-components=1 bannertool-1.2.3-linux/bannertool
+          chmod +x bin/makerom bin/bannertool
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build SD-only CIA and conversion kit
+        run: |
+          python3 release.py
+          cp build/Deckwalk.cia Deckwalk.cia
+          sha256sum Deckwalk.cia Deckwalk.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deckwalk
+          if-no-files-found: error
+          path: |
+            Deckwalk.cia
+            Deckwalk.zip
+            SHA256SUMS
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Deckwalk
+      - name: Publish tagged build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" Deckwalk.cia Deckwalk.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Deckwalk $GITHUB_REF_NAME" \
+            --notes 'First install: download Deckwalk.zip, extract it, then use prepare.cmd with your own English PC game and optional TSLRCM. The standalone CIA requires prepared SD data. No game assets or firmware included. See the repository README for setup and language packs.'
