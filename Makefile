@@ -24,7 +24,7 @@ build/EbonHawk-Full.elf: CFLAGS += -DBUNDLED_MEDIA
 build/EbonHawk-Full.elf: LDLIBS += -lopus
 build/EbonHawk.elf build/EbonHawk-Full.elf build/Deckwalk.elf: main.c walk.c render.c story.c ui.c medical.c campaign.c journal.c save.c \
     party.c squad.c gear.c language.c battle.c actors.c field.c sector.c nav.c title.c \
-    party.h squad.h gear.h formation.h language.h battle.h actors.h field.h sector.h title.h \
+    party.h squad.h gear.h formation.h language.h battle.h actors.h field.h sector.h nav.h title.h \
     scene.h story.h ui.h medical.h campaign.h journal.h save.h members_types.h combat_types.h media.h \
     $(addsuffix .c,$(CAMPAIGN)) $(wildcard $(addsuffix .h,$(CAMPAIGN))) Makefile | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -specs=3dsx.specs -Wl,--gc-sections -L$(CTR)/lib \

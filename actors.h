@@ -11,7 +11,11 @@
 enum Command { ATTACK, POWER, RAPID, PRECISE, REPAIR, PAUSE, RETREAT, UNDO, RETRY, BACK };
 enum Cue { BLASTER, POWER_SHOT, SWING, METAL_HIT, ARMOR_HIT, RESTORE, BREAKDOWN, FALL, CUES };
 
-bool actorsIndex(FILE *file, u32 models, u32 stages, u32 human);
+bool actorsIndex(FILE *file, u32 models, u32 stages, u32 human, bool shared);
+// Shared scene data: return an absolute file offset, or zero for an invalid range.
+u32 actorsSharedOffset(u32 relative, u32 bytes);
+bool actorsTextures(FILE *file, C3D_Tex *textures, u32 *loaded, u32 count, const u32 *refs,
+                    u32 maxEdge, u32 budget);
 u32 actorsAreaOffset(u32 stage);
 void actorsExit(void);
 void actorsStep(float distance, float dt);

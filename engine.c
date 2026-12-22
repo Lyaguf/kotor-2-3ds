@@ -428,7 +428,15 @@ bool engineAction(void *ctx,uint32_t self,uint16_t id,const NcsValue *a,uint8_t 
         case 579: worldSetBoolean(S(0),I(1)); break;
         case 580: RET(worldNumber(S(0)));
         case 581: worldSetNumber(S(0),I(1)); break;
-        case 671: worldSpeak(O(0),worldText(I(1)),0); break;
+        case 671:
+            // A door can reject the weapon with a bark (a_plasmachk).
+            // Its message must survive the combat HUD and stop auto-repeat.
+            if (me && me->type==W_DOOR && (me->flags&WF_LOCKED) && state && state->attack==self &&
+                world.source==O(0) && membersInParty(O(0))) {
+                state->attack=0;
+                textBox(I(1),"");
+            } else worldSpeak(O(0),worldText(I(1)),0);
+            break;
         case 679: case 681: RET(worldLocal(O(0),I(1),id==679));
         case 680: case 682: worldSetLocal(O(0),I(1),id==680,I(2)); break;
         case 689: FLOAT(state ? state->soundVariance : 0);

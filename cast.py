@@ -8,6 +8,7 @@ from PIL import Image, ImageOps
 
 from fighters import BLADE_FACES, BLADE_ROWS, _Model, _rotation, _tree
 from module import fields, string, table, uint
+from plot import _Payloads
 
 
 # Script IDs are NOT animations.2da row numbers. Multiple script actions can
@@ -117,6 +118,7 @@ class _Cast:
         self.bones, self.libraries, self.takes = {}, {}, {}
         self.models, self.textures, self.costumes, self.bindings = {}, {}, {}, {}
         self.mesh_index, self.tex_index = [], []
+        self.pixels = _Payloads(out)
 
     def _put(self, data):
         pos = self.out.tell() - self.start
@@ -132,12 +134,21 @@ class _Cast:
         return ref and (ref in self.res.offsets or (ref, 3) in self.res.overrides or
                         (ref, 3007) in self.res.overrides)
 
+    def _image(self, ref, image, alpha, additive=False):
+        from pack import tiled
+        # Keep texture IDs (and thus mesh grouping and costume keys) stable.
+        # Tiled images are multiples of 8x8, so no extra padding is needed.
+        pixels = memoryview(tiled(image, False, alpha))[8:]
+        pos = self.pixels.put((image.size, alpha), pixels) - self.start
+        self.tex_index.append(pack('<I4H', pos, *image.size, alpha, additive))
+        self.textures[ref] = len(self.tex_index)
+        return len(self.tex_index)
+
     def _texture(self, ref):
         if ref in self.textures:
             return self.textures[ref]
         if not self._bitmap(ref):
             return 0
-        from pack import tiled
         if (ref, 3) in self.res.overrides:
             with Image.open(self.res.overrides[ref, 3]) as original:
                 image = ImageOps.flip(original.convert('RGBA'))
@@ -168,10 +179,7 @@ class _Cast:
         dims = tuple(max(8, 1 << (n-1).bit_length()) for n in image.size)
         if image.size != dims:
             image = image.resize(dims, Image.Resampling.LANCZOS)
-        pos = self._put(tiled(image, False, alpha)[8:])
-        self.tex_index.append(pack('<I4H', pos, *dims, alpha, 0))
-        self.textures[ref] = len(self.tex_index)
-        return len(self.tex_index)
+        return self._image(ref, image, alpha, b'blending additive' in txi)
 
     def _material(self, mdl, h, tex, model):
         texture = self._texture(tex)
@@ -185,12 +193,9 @@ class _Cast:
             return texture
         # Some retained PC models reference maps absent from TSL. Render
         # their actual MDL material color when there is no costume override.
-        from pack import tiled
         rgb = tuple(round(max(0., min(x, 1.))*255) for x in unpack_from('<3f', mdl, h+60))
         if rgb not in self.textures:
-            data = tiled(Image.new('RGB', (8, 8), rgb), False, False)
-            self.tex_index.append(pack('<I4H', self._put(data[8:]), 8, 8, 0, 0))
-            self.textures[rgb] = len(self.tex_index)
+            return self._image(rgb, Image.new('RGB', (8, 8), rgb), False)
         return self.textures[rgb]
 
     def _bone(self, name):

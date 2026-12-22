@@ -38,7 +38,8 @@ def fixture(res, out):
     add(1, 'members', lambda f: f.write(rules(res)))
     add(1, 'effects', write_effects, res)
     add(3, 'skirmish', write_skirmish, res, decode, localized)
-    for name in ('w_blaste_01', 'g_i_medeqpmnt01'):
+    res.select('101per')
+    for name in ('w_blaste_01', 'g_i_medeqpmnt01', 'mininglaser', 'g_i_crhide015'):
         add(2025, name, write_template, res, localized, name, 2025, res.get(name, 2025))
     for name in ('k_sup_healing', 'k_sp1_generic'):
         add(2010, name, lambda f: f.write(script(res.get(name, 2010), declarations)))

@@ -1,10 +1,11 @@
 #include "sector.h"
+#include "actors.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// SEC1: room VIS masks and WOK cells stay in ordinary memory. All rooms
+// Room VIS masks and WOK cells stay in ordinary memory. All rooms
 // share one texture bank; only the nearest visible mesh pages need linear RAM.
 #define PAGE_SIZE (128u * 1024)
 #define CACHE_SLOTS 24
@@ -44,7 +45,7 @@ static struct {
     AreaRoom *rooms;
     Page *pages;
     C3D_Tex *images;
-    u32 loaded, start, count, slots, frame;
+    u32 loaded, count, slots, frame;
     Slot cache[CACHE_SLOTS];
 } stream;
 
@@ -64,31 +65,13 @@ static u32 pageSize(const Page *p) {
     return p->batches*sizeof(Group) + p->vertices*sizeof(Vertex) + p->indices*sizeof(u16);
 }
 
-static bool loadImages(FILE *f, u32 count) {
-    u32 remaining = TEXTURE_LIMIT;
-    for (u32 i = 0; i < count; ++i) {
-        struct { u16 w, h, light, alpha; } t;
-        C3D_Tex *tex = &stream.images[i];
-        if (!fread(&t, sizeof(t), 1, f) || t.w < 8 || t.w > 128 || t.h < 8 || t.h > 128 ||
-            (t.w & (t.w-1)) || (t.h & (t.h-1)) || t.w*t.h*2u > remaining ||
-            !C3D_TexInit(tex, t.w, t.h, t.alpha ? GPU_RGBA5551 : GPU_RGB565)) return false;
-        stream.loaded++;
-        remaining -= tex->size;
-        if (!fread(tex->data, tex->size, 1, f)) return false;
-        C3D_TexFlush(tex);
-        C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-        GPU_TEXTURE_WRAP_PARAM wrap = t.light ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
-        C3D_TexSetWrap(tex, wrap, wrap);
-    }
-    return true;
-}
-
 bool sectorOpen(u32 offset) {
     sectorClose();
     FILE *f = stream.file = fopen(SCENE_PATH, "rb");
     SectorHeader h;
+    bool shared = actorsSharedOffset(0, 1) != 0;
     if (!f || offset > INT32_MAX || fseek(f, offset, SEEK_SET) || !fread(&h, sizeof(h), 1, f) ||
-        memcmp(h.magic, "SEC1", 4) || h.bytes >= 256u*1024*1024 || h.bytes > INT32_MAX-offset ||
+        memcmp(h.magic, shared ? "SEC2" : "SEC1", 4) || h.bytes >= 256u*1024*1024 || h.bytes > INT32_MAX-offset ||
         !h.rooms || h.rooms > 128 || !h.cells || h.cells > 65536 || !h.pages || h.pages > 4096 ||
         !h.images || h.images > 1024) goto fail;
     stream.rooms = malloc(h.rooms*sizeof(AreaRoom));
@@ -96,9 +79,17 @@ bool sectorOpen(u32 offset) {
     stream.images = calloc(h.images, sizeof(C3D_Tex));
     sector.cells = malloc(h.cells*sizeof(Cell));
     if (!stream.rooms || !stream.pages || !stream.images || !sector.cells ||
-        fread(stream.rooms, sizeof(AreaRoom), h.rooms, f) != h.rooms ||
-        fread(sector.cells, sizeof(Cell), h.cells, f) != h.cells ||
-        fread(stream.pages, sizeof(Page), h.pages, f) != h.pages) goto fail;
+        fread(stream.rooms, sizeof(AreaRoom), h.rooms, f) != h.rooms) goto fail;
+    u32 refs[1024];
+    if (shared) {
+        u32 floor;
+        if (!fread(&floor, 4, 1, f) || fread(stream.pages, sizeof(Page), h.pages, f) != h.pages ||
+            fread(refs, 4, h.images, f) != h.images || ftell(f) != (long)(offset+h.bytes)) goto fail;
+        u32 pos = actorsSharedOffset(floor, h.cells*sizeof(Cell));
+        if (!pos || fseek(f, pos, SEEK_SET) || fread(sector.cells, sizeof(Cell), h.cells, f) != h.cells)
+            goto fail;
+    } else if (fread(sector.cells, sizeof(Cell), h.cells, f) != h.cells ||
+               fread(stream.pages, sizeof(Page), h.pages, f) != h.pages) goto fail;
     if (stream.rooms[h.rooms-1].end != h.cells) goto fail;
     for (u32 i = 0; i < h.cells; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -106,19 +97,26 @@ bool sectorOpen(u32 offset) {
             if (neighbor < -1 || neighbor >= (int)h.cells) goto fail;
         }
     }
-    if (!loadImages(f, h.images)) goto fail;
+    if (!actorsTextures(f, stream.images, &stream.loaded, h.images, shared ? refs : NULL,
+                        128, TEXTURE_LIMIT)) goto fail;
     long start = ftell(f);
     if (start < 0 || (u32)start > offset+h.bytes) goto fail;
-    stream.start = start;
     u32 size = 0;
     for (u32 i = 0; i < h.pages; ++i) {
-        const Page *p = &stream.pages[i];
-        if (p->room >= h.rooms || p->offset != size || !p->batches || p->batches > PAGE_SIZE/sizeof(Group) ||
+        Page *p = &stream.pages[i];
+        if (p->room >= h.rooms || !p->batches || p->batches > PAGE_SIZE/sizeof(Group) ||
             !p->vertices || p->vertices > PAGE_SIZE/sizeof(Vertex) || !p->indices || p->indices > PAGE_SIZE/2 ||
             pageSize(p) > PAGE_SIZE) goto fail;
-        size += pageSize(p);
+        if (shared) {
+            p->offset = actorsSharedOffset(p->offset, pageSize(p));
+            if (!p->offset) goto fail;
+        } else {
+            if (p->offset != size) goto fail;
+            p->offset += start;
+            size += pageSize(p);
+        }
     }
-    if (size != offset+h.bytes-stream.start) goto fail;
+    if (!shared && size != offset+h.bytes-start) goto fail;
     stream.count = h.pages;
     stream.slots = h.pages < CACHE_SLOTS ? h.pages : CACHE_SLOTS;
     u8 *pool = linearAlloc(PAGE_SIZE*stream.slots);
@@ -155,7 +153,7 @@ static Slot *loadPage(const Page *p) {
         if (stream.cache[i].last < slot->last) slot = &stream.cache[i];
     slot->page = NULL;
     u32 bytes = pageSize(p);
-    if (fseek(stream.file, stream.start+p->offset, SEEK_SET) ||
+    if (fseek(stream.file, p->offset, SEEK_SET) ||
         !fread(slot->data, bytes, 1, stream.file)) return NULL;
     const Group *groups = (const Group *)slot->data;
     u32 n = 0;

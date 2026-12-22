@@ -1,6 +1,7 @@
 #pragma once
 #include <3ds.h>
 #include <citro3d.h>
+#include "nav.h"
 
 #define ROOM_COUNT 15
 #define TAU 6.28318530718f
@@ -11,9 +12,7 @@
 #define SCENE_PATH "romfs:/scene.bin"
 #endif
 
-// EB12: native scene, title, journal, party, sectors, PLT2 campaign archive and languages.
-typedef struct { float x, y; } Vec2;
-typedef struct { float x, y, z; } Point;
+// EB13 shares actor and sector payloads. EB12 stores them inline.
 typedef struct { Point pos; float uv[2], light[2]; } Vertex;
 typedef struct { Point a, b, c; } Floor;
 typedef struct {

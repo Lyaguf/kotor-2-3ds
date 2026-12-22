@@ -845,8 +845,8 @@ static bool unlock(int n) {
     }
     if (!(obj->flags&WF_LOCKED)) return true;
     if (n==1) {
-        if (!worldBashable(obj)) return notice("This lock cannot be bashed.");
-        worldAttack(worldPC(),target);
+        if (!worldBashable(obj) || obj->hp<=0 || (obj->flags&WF_DEAD)) return notice("This lock cannot be bashed.");
+        worldAttack(menu.actor,target);
         return true;
     }
     if (n==2) {

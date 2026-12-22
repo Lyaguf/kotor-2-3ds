@@ -37,7 +37,7 @@ def main():
         for mod in ([None, args.mod] if args.mod else [None]):
             resources = Resources(args.game, mod)
             resources.modules = ['001ebo', '202tel']
-            with asset.open('wb') as out:
+            with asset.open('w+b') as out:
                 out.write(bytes(4))
                 write_sheets(out, resources, decode, localized)
                 end = out.tell()

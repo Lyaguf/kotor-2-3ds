@@ -51,7 +51,8 @@ static bool validRanges(const Scene *s) {
 
 static bool loadScene(FILE *f) {
     Header *h = &scene.header;
-    if (!fread(h, sizeof(*h), 1, f) || memcmp(h->magic, "EB12", 4) || h->rooms != ROOM_COUNT ||
+    if (!fread(h, sizeof(*h), 1, f) || (memcmp(h->magic, "EB12", 4) && memcmp(h->magic, "EB13", 4)) ||
+        h->rooms != ROOM_COUNT ||
         h->batches > 2048 || h->floors > 2048 || h->vertices > 300000 || h->indices > 600000 ||
         h->textures > 256 || h->portals > 64 || h->walls > 4096 || h->doors > 64)
         return false;

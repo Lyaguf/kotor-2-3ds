@@ -336,7 +336,8 @@ def write_battles(out, res, localized, decode):
     areas = {}
     res.select('001ebo')
     fighters = Fighters(res, decode)
-    stages = Stages(res, decode)
+    pool = fighters.pool
+    stages = Stages(res, decode, pool)
     # Repute has no player column. Row zero supplies both directions.
     player = rows('repute')[0]
     standings = (value for key, value in player.items() if key != 'label')
@@ -383,6 +384,7 @@ def write_battles(out, res, localized, decode):
         out.write(pack('<16sII', module.upper().encode(), len(records), stages.indices[module]))
         out.writelines(records)
     blocks = [*fighters.blobs, *stages.blobs, _audio(res)]
-    out.write(pack(f'<{len(blocks)}I', *map(len, blocks)))
+    out.write(pack(f'<{len(blocks)+1}I', pool.size, *map(len, blocks)))
+    out.writelines(pool.offsets)
     out.writelines(blocks)
     print(f'Combat: {total} hostiles, {len(stages.blobs)} stages, {len(fighters.blobs)} animated models')

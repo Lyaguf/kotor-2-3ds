@@ -42,6 +42,7 @@ typedef struct {
 static Actor actors[FIELD_MAX];
 static int actorCount;
 static u32 offsets[256+128+2], stageBase, audioBlock;
+static u32 poolStart, poolBytes;
 static Model humanModel;
 static u32 humanIndex;
 static bool loadModel(FILE *file, Model *m, u32 block);
@@ -58,15 +59,18 @@ static struct {
     float focal;
 } fx;
 
-bool actorsIndex(FILE *file, u32 models, u32 stages, u32 human) {
+bool actorsIndex(FILE *file, u32 models, u32 stages, u32 human, bool shared) {
     if (human >= models || models > 256 || !stages || stages > 128) return false;
     stageBase = models;
     audioBlock = models+stages;
     u32 n = audioBlock+1;
+    poolBytes = 0;
+    if (shared && (!fread(&poolBytes, 4, 1, file) || !poolBytes)) return false;
     if (fread(offsets+1, 4, n, file) != n) return false;
     long pos = ftell(file);
-    if (pos < 0) return false;
-    offsets[0] = pos;
+    if (pos < 0 || poolBytes > (u32)(INT32_MAX-pos)) return false;
+    poolStart = pos;
+    offsets[0] = poolStart + poolBytes;
     for (u32 i = 1; i <= n; ++i) {
         u32 limit = i > models && i <= audioBlock ? 256 : 24;
         if (!offsets[i] || offsets[i] > limit*1024*1024 || offsets[i-1] > 0x7fffffffu-offsets[i]) return false;
@@ -74,6 +78,11 @@ bool actorsIndex(FILE *file, u32 models, u32 stages, u32 human) {
     }
     humanIndex = human;
     return loadModel(file,&humanModel,human) && fseek(file,offsets[n],SEEK_SET) == 0;
+}
+
+u32 actorsSharedOffset(u32 relative, u32 bytes) {
+    if (relative >= poolBytes || bytes > poolBytes-relative) return 0;
+    return poolStart+relative;
 }
 
 u32 actorsAreaOffset(u32 stage) {
@@ -117,6 +126,34 @@ void actorsExit(void) {
     release(&humanModel);
 }
 
+bool actorsTextures(FILE *file, C3D_Tex *textures, u32 *loaded, u32 count, const u32 *refs,
+                    u32 maxEdge, u32 budget) {
+    u32 next = 0;
+    for (u32 i = 0; i < count; ++i) {
+        struct { u16 w, h, light, alpha; } t;
+        if (refs) {
+            u32 pos = actorsSharedOffset(refs[i], sizeof(t));
+            if (!pos || (pos != next && fseek(file, pos, SEEK_SET))) return false;
+            next = pos;
+        }
+        C3D_Tex *tex = &textures[i];
+        if (!fread(&t, sizeof(t), 1, file) || t.w < 8 || t.h < 8 || t.w > maxEdge || t.h > maxEdge ||
+            (t.w & (t.w-1)) || (t.h & (t.h-1))) return false;
+        u32 bytes = t.w*t.h*2u;
+        if (bytes > budget || (refs && !actorsSharedOffset(refs[i], sizeof(t)+bytes)) ||
+            !C3D_TexInit(tex, t.w, t.h, t.alpha ? GPU_RGBA5551 : GPU_RGB565)) return false;
+        ++*loaded;
+        budget -= bytes;
+        next += sizeof(t)+bytes;
+        if (!fread(tex->data, bytes, 1, file)) return false;
+        C3D_TexFlush(tex);
+        C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
+        GPU_TEXTURE_WRAP_PARAM wrap = t.light ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
+        C3D_TexSetWrap(tex, wrap, wrap);
+    }
+    return true;
+}
+
 static bool loadModel(FILE *file, Model *m, u32 block) {
     Geometry *g = &m->geo;
     if (fseek(file, offsets[block], SEEK_SET) || !fread(g, sizeof(*g), 1, file) ||
@@ -140,19 +177,11 @@ static bool loadModel(FILE *file, Model *m, u32 block) {
         fread(m->indices, sizeof(u16), g->indices, file) != g->indices) return false;
     for (u32 i = 0; i < g->indices; ++i) if (m->indices[i] >= g->vertices) return false;
     GSPGPU_FlushDataCache(m->indices, g->indices*sizeof(u16));
-    for (u32 i = 0; i < g->textures; ++i) {
-        struct { u16 w, h, light, alpha; } t;
-        C3D_Tex *tex = &m->textures[i];
-        if (!fread(&t, sizeof(t), 1, file) || t.w < 8 || t.h < 8 || t.w > 1024 || t.h > 1024 ||
-            (t.w & (t.w-1)) || (t.h & (t.h-1)) ||
-            !C3D_TexInit(tex, t.w, t.h, t.alpha ? GPU_RGBA5551 : GPU_RGB565)) return false;
-        ++m->loaded;
-        if (!fread(tex->data, tex->size, 1, file)) return false;
-        C3D_TexFlush(tex);
-        C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-        GPU_TEXTURE_WRAP_PARAM wrap = t.light ? GPU_CLAMP_TO_EDGE : GPU_REPEAT;
-        C3D_TexSetWrap(tex, wrap, wrap);
-    }
+    u32 refs[MAX_PARTS+CLIPS], count = g->textures+CLIPS;
+    if (poolBytes && (fread(refs, 4, count, file) != count || ftell(file) != (long)offsets[block+1]))
+        return false;
+    if (!actorsTextures(file, m->textures, &m->loaded, g->textures, poolBytes ? refs : NULL,
+                        1024, 24u*1024*1024)) return false;
     m->bindPose = malloc(g->vertices*sizeof(Point));
     if (!m->bindPose) return false;
     float low = g->height;
@@ -164,16 +193,21 @@ static bool loadModel(FILE *file, Model *m, u32 block) {
     m->aimHeight = .57f*g->height + .43f*fmaxf(0,low);
     for (int i = 0; i < CLIPS; ++i) {
         Clip *c = &m->clips[i];
+        if (poolBytes) {
+            u32 pos = actorsSharedOffset(refs[g->textures+i], 4);
+            if (!pos || fseek(file, pos, SEEK_SET)) return false;
+        }
         if (!fread(&c->count, 4, 1, file)) return false;
         if (i == WALKING && !c->count && block != humanIndex) continue;
         if (c->count < 2 || c->count > 20) return false;
         u32 size = c->count*g->vertices*3*sizeof(s16);
         long pos = ftell(file);
-        if (pos < 0 || size > offsets[block+1] || (u32)pos > offsets[block+1]-size) return false;
+        u32 end = poolBytes ? offsets[0] : offsets[block+1];
+        if (pos < 0 || size > end || (u32)pos > end-size) return false;
         c->xyz = malloc(size);
         if (!c->xyz || !fread(c->xyz, size, 1, file)) return false;
     }
-    return ftell(file) == (long)offsets[block+1];
+    return poolBytes || ftell(file) == (long)offsets[block+1];
 }
 
 static bool loadAudio(FILE *file) {

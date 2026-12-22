@@ -123,10 +123,24 @@ int worldReputation(uint32_t a,uint32_t b) {
     if (a==b || (membersInParty(a) && membersInParty(b))) return 100;
     return (unsigned)x->faction<32 && (unsigned)y->faction<32 ? game.reputation[x->faction][y->faction] : 50;
 }
+// Perception scripts can issue attack orders well beyond the automatic
+// encounter radius. Gate before turning, posting combat, or firing OnAttacked.
+bool worldCanEngage(uint32_t attacker,uint32_t target) {
+    WorldObject *a=worldGet(attacker), *b=worldGet(target);
+    if (!a || !b) return false;
+    if (a->type!=W_CREATURE || b->type!=W_CREATURE || area.actors[attacker].fake || area.actors[target].fake ||
+        partySide(attacker)==partySide(target) || (worldReputation(attacker,target)>10 && worldReputation(target,attacker)>10))
+        return true;
+    // The party can deliberately take a long shot. Its victim can return fire.
+    if (!partySide(attacker) && area.actors[target].attack!=attacker &&
+        area.actors[attacker].attack!=target && worldDistance(a->pos,b->pos)>=ENCOUNTER_RANGE) return false;
+    return worldCombatSight(a->pos,b->pos);
+}
 void worldAttack(uint32_t attacker,uint32_t target) {
     WorldObject *a=worldGet(attacker), *b=worldGet(target);
     if (!a || !b || attacker==target || (a->flags|b->flags)&(WF_DEAD|WF_HIDDEN)) return;
     if (area.actors[attacker].attack==target && world.combat) return;
+    if (!worldCanEngage(attacker,target)) return;
     area.actors[attacker].attack=target;
     world.lastAttacker=attacker;
     if (a->type==W_CREATURE) a->pos.yaw=bearing(a->pos,b->pos);
@@ -134,7 +148,12 @@ void worldAttack(uint32_t attacker,uint32_t target) {
         world.combat=true;
         worldRequest((Request){.kind=REQ_COMBAT,.actor=attacker,.target=target});
     }
-    worldEvent(target,WE_ATTACK,attacker);
+    // A lock's OnMeleeAttacked can check GetLastWeaponUsed. Dispatch it
+    // at impact, when the actual striking hand is known, not on approach.
+    if (b->type==W_DOOR && (b->flags&WF_LOCKED) && worldBashable(b)) {
+        // Shipped UTDs can start with CurrentHP three times their HP.
+        if (b->hp>b->maxHP) b->maxHP=b->hp;
+    } else worldEvent(target,WE_ATTACK,attacker);
 }
 
 bool worldMove(uint32_t actor,WorldPos *at,WorldPos to,float distance) {
@@ -224,7 +243,7 @@ void worldBurn(uint32_t id) {
 bool worldBashable(const WorldObject *obj) {
     // A key-required container without a key tag can use OnDamaged to
     // implement a bash-only lock. Never bypass named keys or plot protection.
-    return !(obj->flags&WF_PLOT) && !*obj->key &&
+    return !(obj->flags&(WF_PLOT|WF_MIN_HP)) && !*obj->key &&
         (!(obj->flags&WF_KEY) || (obj->type==W_PLACEABLE && *obj->scripts[WE_DAMAGE]));
 }
 bool worldExplosive(const WorldObject *obj,const WorldObject *it) {
@@ -250,13 +269,21 @@ bool worldBlast(uint32_t actor,uint32_t target,uint32_t item) {
 uint32_t worldBlocking(WorldPos a,WorldPos b) {
     for (uint32_t i=W_FIRST;i<world.count;++i) {
         WorldObject *o=worldGet(i);
-        if (!o || o->type!=W_DOOR || o->flags&(WF_OPEN|WF_HIDDEN) || fabsf(o->pos.z-a.z)>2.2f) continue;
+        if (!o || o->type!=W_DOOR || o->flags&WF_HIDDEN) continue;
+        if ((o->flags&WF_OPEN) && (!hooks.doorOpening || !hooks.doorOpening(i))) continue;
         float c=cosf(o->pos.yaw*RAD),s=sinf(o->pos.yaw*RAD);
         float x=a.x-o->pos.x,y=a.y-o->pos.y,dx=b.x-a.x,dy=b.y-a.y;
         float d=x*c+y*s,delta=dx*c+dy*s;
-        if (d*delta>=0 || (fabsf(d+delta)>.33f && d*(d+delta)>0)) continue;
+        if (d*delta>=0 || (fabsf(d+delta)>DOOR_CLEARANCE && d*(d+delta)>0)) continue;
+        // Clip the whole segment to the thickness of the door. A diagonal
+        // ray can cut through a jamb but miss the leaf at its centre plane.
+        float side=copysignf(DOOR_CLEARANCE,d);
+        float enter=fmaxf(0,(side-d)/delta),exit=fminf(1,(-side-d)/delta);
+        float lateral=x*s-y*c,along=dx*s-dy*c;
+        float u=lateral+enter*along,v=lateral+exit*along,width=1.55f+DOOR_CLEARANCE;
+        if ((u>=width && v>=width) || (u<=-width && v<=-width)) continue;
         float t=fminf(1,-d/delta);
-        if (fabsf((x+t*dx)*s-(y+t*dy)*c)<1.55f) return i;
+        if (fabsf(o->pos.z-(a.z+t*(b.z-a.z)))<=2.2f) return i;
     }
     return 0;
 }
@@ -425,7 +452,7 @@ static void proximity(void) {
                 flag(o,WF_PERCEIVED,seen);
                 worldEvent(i,WE_NOTICE,leader);
             }
-            if (seen && d<12 && !world.combat && !worldBusy() && worldReputation(i,leader)<=10 && !area.actors[i].fake)
+            if (seen && d<ENCOUNTER_RANGE && !world.combat && !worldBusy() && worldReputation(i,leader)<=10 && !area.actors[i].fake)
                 worldAttack(i,leader);
         }
         if (worldBusy()) return;

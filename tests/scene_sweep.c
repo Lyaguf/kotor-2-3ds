@@ -181,7 +181,11 @@ static enum Result drive(void) {
     while (run.frames<12000) {
         if (conversation) {
             while (directorMovie(&r)) ++total.movies;
-            TalkState s=directorAdvance(50,false,-1);
+            const TalkNode *n=talk_current(conversation);
+            const TalkInfo *info=talk_info(conversation);
+            bool confirm=n && !n->reply && *n->text && !info->animated_cut && !*info->camera_model &&
+                         talk_elapsed_ms(conversation)>=n->duration_ms;
+            TalkState s=directorAdvance(50,confirm,-1);
             if (s==TALK_ERROR || s==TALK_ABORTED) return FAILED;
             if (s==TALK_DONE) {
                 directorClose();
