@@ -108,7 +108,9 @@ static void console(Talk *t, World *w, unsigned variant) {
         assert(talk_count(t) == 2 && talk_choice(t, 0)->index == 3);
         assert(talk_choose(t, 0) == TALK_PLAYING);
         assert(entry(t, 8)->camera_id == 1 && w->door == 1 && w->local[50]);
-        assert(talk_tick(t, 20000, false) == TALK_CHOICES);
+        assert(talk_tick(t, 20000, false) == TALK_PLAYING);
+        assert(entry(t, 8)->text[0] && w->door == 1);
+        assert(talk_tick(t, 0, true) == TALK_CHOICES);
     }
     assert(talk_count(t) == 1 && talk_choice(t, 0)->index == 1);
     assert(talk_choose(t, 0) == TALK_DONE && !talk_current(t));
@@ -158,7 +160,11 @@ static void exercise(const char *key, Talk *t, World *w, unsigned variant) {
         assert(talk_begin(t) == TALK_PLAYING);
         entry(t, 2);
         if (variant) assert(talk_abort(t) == TALK_ABORTED && !w->replies);
-        else assert(talk_tick(t, UINT32_MAX, false) == TALK_DONE && w->replies == 1);
+        else {
+            assert(talk_tick(t, UINT32_MAX, false) == TALK_PLAYING);
+            assert(entry(t, 2)->text[0] && !w->replies && !w->terminal);
+            assert(talk_tick(t, 0, true) == TALK_DONE && w->replies == 1);
+        }
         talk_abort(t);
         talk_tick(t, UINT32_MAX, true);
         assert(w->terminal == 1 && IS(w->last_action, "a_waypoints"));
@@ -184,6 +190,9 @@ static void exercise(const char *key, Talk *t, World *w, unsigned variant) {
         const TalkNode *n = entry(t, 1);
         assert(n->animation_count && IS(n->animations[0].participant, "OWNER"));
         assert(n->animations[0].animation == 10137);
+        talk_voice_ms(t, 2400);
+        assert(talk_tick(t, 30000, false) == TALK_PLAYING);
+        assert(entry(t, 1)->duration_ms == 2400 && !w->replies);
     }
 }
 

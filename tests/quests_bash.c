@@ -77,6 +77,36 @@ static void footlocker(void) {
     assert(worldGet(byTag("brokenitem"))->owner==world.members.player);
     leave();
 }
+static void prison(void) {
+    useTag("Adm_Console"); chooseText("Activate the switch"); chooseText("Log out");
+    stepAt("KreiaPrisonWarn"); waitFrames(50);
+    useTag("PrisonRoomDr");
+    for (int i=0;i<160 && !conversation;i++) waitFrames(1);
+    settle();
+    for (int i=0;i<15;i++) choose(0);
+    chooseText("I trust you");
+    uint32_t atton=byTag("Atton"),console=byTag("Adm_Console");
+    assert(conversation && strstr(talk_choice(conversation,0)->text,"let's go"));
+    directorAdvance(0,false,0);
+    bool typed=false;
+    for (int i=0;i<400 && talk_state(conversation)==TALK_PLAYING;i++) {
+        worldTick(.05f); cinemaTick(.05f);
+        directorAdvance(50,true,-1);
+        WorldObject *actor=worldGet(atton);
+        if (actor->animation==10121 && world.listener==console) {
+            WorldPos to=position(console);
+            assert(worldDistance(actor->pos,to)<1.25f);
+            assert(cosf((actor->pos.yaw-bearing(actor->pos,to))*RAD)>.95f);
+            typed=true;
+        }
+    }
+    assert(typed && talk_state(conversation)==TALK_CHOICES && strstr(talk_choice(conversation,0)->text,"What's wrong"));
+    assert(worldGet(atton)->animation!=10121);
+    WorldPos stopped=position(atton);
+    waitFrames(60);
+    assert(worldDistance(stopped,position(atton))<.01f && worldDistance(stopped,position(console))<1.25f);
+    directorClose();
+}
 static void medicalBay(void) {
     prologue(false); settle(); chooseText("Skip the Prologue");
     assert(!strcmp(world.module,"101per"));
@@ -113,6 +143,28 @@ static void medicalBay(void) {
     assert(navWorldSight(start,exit));
     worldWalk(pc,exit,4);
     assert(worldDistance(position(pc),exit)<.15f);
+    // A diagonal line to the first mining droid used to slip through the
+    // outer edge of the closed corridor door on the actual Peragus walkmesh.
+    WorldPos edge={-21.6f,-22.3f,9.05f,-34.13f};
+    worldGet(pc)->pos=edge;
+    uint32_t droid=worldFind("g_assassindrd01",5,W_CREATURE);
+    assert(worldGet(droid) && worldDistance(position(droid),(WorldPos){-14.54f,-29.05f,9.06f,0})<.1f);
+    uint32_t gate=worldBlocking(position(droid),edge);
+    assert(gate && !strcasecmp(worldGet(gate)->tag,"PeragusDoor1"));
+    assert(!navWorldSight(position(droid),edge) && !navWorldSight(edge,position(droid)));
+    worldAction(droid,37,pc,(WorldPos){0},0,0);
+    int hp=worldGet(pc)->hp;
+    for (int i=0;i<40;i++) worldTick(.05f);
+    assert(!world.combat && !area.actors[droid].attack && worldGet(pc)->hp==hp);
+    worldUse(gate);
+    assert((worldGet(gate)->flags&WF_OPEN) && navWorldSight(position(droid),edge));
+    for (int i=0;i<20 && !world.combat;i++) worldTick(.05f);
+    Request r;
+    assert(worldPoll(&r) && r.kind==REQ_COMBAT && r.actor==droid && r.target==pc);
+    skirmishStart(r.actor,r.target);
+    assert(skirmishPaused() && skirmishTarget()==droid);
+    skirmishExit();
+    prison();
     leave();
 }
 void cases(void) {

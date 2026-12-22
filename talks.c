@@ -259,11 +259,12 @@ TalkState talk_begin(Talk *t) {
 }
 
 static bool pending(Talk *t) {
-    // PC terminals keep the result above the command list. On the lower LCD
-    // the two share a panel, so dismiss a zero-delay page with Continue first.
+    // The lower screen replaces the line with the reply list. Keep it until
+    // Continue, even on the last line or when the voice ends. Scripted camera
+    // sequences and silent transitions must still run on the authored clock.
     const TalkNode *n = &t->current;
-    if (t->info.conversation_type == 1 && !t->info.animated_cut && t->info.skippable &&
-        !n->reply && !n->delay && !n->unskippable && *n->text) return true;
+    if (!n->reply && *n->text && t->info.skippable && !n->unskippable &&
+        !t->info.animated_cut && !*t->info.camera_model) return true;
     return t->elapsed < t->current.duration_ms ||
            (t->current.wait_flags && t->hooks.waiting && t->hooks.waiting(t->ctx, &t->current));
 }

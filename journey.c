@@ -172,7 +172,8 @@ static void entered(void) {
 }
 static void newWorld(void) {
     worldInit((WorldHooks){.animate=castAnimate,.audio=audio,.visual=visual,.effect=effect,.move=navWorldMove,.sight=navWorldSight,
-        .kill=skirmishKill,.balance=skirmishBalance,.feat=skirmishFeat,.journalXP=logbookXP},(uint32_t)svcGetSystemTick());
+        .doorOpening=castDoorOpening,.kill=skirmishKill,.balance=skirmishBalance,.feat=skirmishFeat,
+        .journalXP=logbookXP},(uint32_t)svcGetSystemTick());
     cinemaReset(); cinemaSight(navWorldSight);
     camera=(Camera){0};
     mode=ROAM; flash=rumble=0; savePending=false;

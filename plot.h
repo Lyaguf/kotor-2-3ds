@@ -44,6 +44,7 @@ typedef struct {
     void (*visual)(int action,const NcsValue *args);
     bool (*move)(uint32_t actor,WorldPos *at,WorldPos to,float distance);
     bool (*sight)(WorldPos from,WorldPos to);
+    bool (*doorOpening)(uint32_t id);
     void (*trace)(const char *kind,const char *ref,int value);
 } WorldHooks;
 void worldInit(WorldHooks hooks,uint32_t seed);

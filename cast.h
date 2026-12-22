@@ -12,6 +12,7 @@ void castShot(uint32_t id, uint32_t target, float seconds, uint32_t tint);
 void castAnimate(uint32_t id, int animation, float speed, float duration);
 // DLG WaitFlags 4 waits for the first pass, never for a loop to end.
 bool castPlaying(uint32_t id, int animation);
+bool castDoorOpening(uint32_t id);
 // Temporary DLG stunt model; pass NULL to restore the object's costume.
 void castStunt(uint32_t id, const char *model);
 #ifdef __3DS__

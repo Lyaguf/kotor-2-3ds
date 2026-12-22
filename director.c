@@ -63,6 +63,25 @@ static uint32_t performer(const TalkAnimation *a) {
     return participant(a->participant,W_INVALID);
 }
 
+// A use-computer loop is a contact animation. The preceding movement can
+// stop short of its waypoint, and an invisible console's origin is usually
+// above the deck. Approach the panel in XY without bypassing the walkmesh.
+static void consolePose(uint32_t id) {
+    WorldObject *actor=worldGet(id),*panel=worldGet(world.listener);
+    if (!actor || actor->type!=W_CREATURE || !panel || panel->type!=W_PLACEABLE ||
+        area.actors[id].orientLocked || area.actors[id].noOrient) return;
+    WorldPos to=panel->pos;
+    to.z=actor->pos.z;
+    float d=worldDistance(actor->pos,to);
+    if (d>5 || d<.01f) return;
+    if (d>.65f) {
+        WorldPos contact=to;
+        contact.x+=(actor->pos.x-to.x)*(.65f/d);
+        contact.y+=(actor->pos.y-to.y)*(.65f/d);
+        worldMove(id,&actor->pos,contact,d);
+    }
+    actor->pos.yaw=bearing(actor->pos,to);
+}
 static void stage(const TalkNode *n) {
     // Preserve the actual actor IDs, even when a script changes PLAYER or
     // replaces an NPC between nodes. Move renewed cues past the old prefix.
@@ -88,6 +107,7 @@ static void stage(const TalkNode *n) {
                 if (actor==id) performance.stunt(id,s->model);
             }
         }
+        if (a->animation==10121 || a->animation==10125) consolePose(id);
         worldAction(id,300,0,position(id),0,a->animation);
     }
     // Zero-time links can run staging scripts between two shots. Do not
@@ -119,7 +139,7 @@ static void perform(void *ctx,const TalkNode *n) {
     world.listener=participant(n->listener,world.speaker==scene.target ? scene.actor : scene.target);
     WorldObject *s=worldGet(world.speaker), *l=worldGet(world.listener);
     if (s && l && s!=l && !talk_info(conversation)->animated_cut &&
-        !(n->reply && !n->duration_ms) && n->camera_angle<4) {
+        (n->duration_ms || (!n->reply && *n->text)) && n->camera_angle<4) {
         face(world.speaker,s,l->pos);
         face(world.listener,l,s->pos);
     }
@@ -168,21 +188,22 @@ bool directorBegin(const Request *r,Performance api) {
 bool directorMovie(Request *r) {
     return game.pending && game.requests[0].kind==REQ_MOVIE && worldPoll(r);
 }
-// A silent camera shot can run timed script actions before its closing
-// reply changes modules. Skipping the picture must not discard those actions
-// when the old area's command queue is released. Ignore longer, unrelated
-// timers and allow a scheduler tick for orders issued by the last callback.
+// Leave time for the shot's delayed actions, including a walk to a mark
+// issued by the last callback. Never hold the shot past its normal duration.
 static bool canSkip(const TalkNode *n) {
-    if (n->delay==UINT32_MAX) return true;
+    if (n->delay==UINT32_MAX && (n->reply || !*n->text || world.speaker!=game.scriptObject)) return true;
     uint32_t elapsed=talk_elapsed_ms(conversation);
     if (elapsed>=n->duration_ms) return true;
     float left=(n->duration_ms-elapsed)*.001f;
     for (unsigned i=0;i<commandCount;++i) {
         const Command *q=commands+i;
-        if (q->actor==game.scriptObject && q->action==7 && q->remaining<=left) {
+        if (q->actor!=game.scriptObject) continue;
+        if (q->action==7 && q->remaining<=left) {
             finishingActions=true;
             return false;
         }
+        if (finishingActions && q->action==22 && worldGet(q->target) && world.objects[q->target].type==W_WAYPOINT)
+            return false;
     }
     if (!finishingActions) return true;
     finishingActions=false;
@@ -204,7 +225,20 @@ TalkState directorAdvance(uint32_t ms,bool skip,int choice) {
         if (!n->reply && !n->duration_ms && !n->wait_flags && !n->animation_count)
             state=talk_tick(conversation,0,false);
     }
-    if (state==TALK_CHOICES && before!=state) cinemaChoices(talk_choice(conversation,0));
+    if (state==TALK_CHOICES && before!=state) {
+        // A zero-time link is no longer transient once it opens the reply
+        // list. Don't keep playing the last shot's loop while facing the PC.
+        const TalkNode *n=talk_current(conversation);
+        if (!n->duration_ms && !n->wait_flags && !n->animation_count && !talk_info(conversation)->stunt_count) {
+            stage(NULL);
+            WorldObject *s=worldGet(world.speaker),*l=worldGet(world.listener);
+            if (s && l && !talk_info(conversation)->animated_cut) {
+                face(world.speaker,s,l->pos);
+                face(world.listener,l,s->pos);
+            }
+        }
+        cinemaChoices(talk_choice(conversation,0));
+    }
     if (state==TALK_ERROR) worldFault("dialogue traversal",scene.name,0);
     return state;
 }

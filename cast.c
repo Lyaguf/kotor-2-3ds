@@ -17,7 +17,7 @@ typedef struct { uint16_t type, appearance; char ref[20], module[12]; uint32_t s
 typedef struct { uint16_t mesh, texture; } Piece;
 typedef struct { Piece piece[4]; } Suit;
 typedef struct { uint32_t offset, size; float radius; } MeshEntry;
-typedef struct { uint32_t offset; uint16_t width, height, alpha, reserved; } ImageEntry;
+typedef struct { uint32_t offset; uint16_t width, height, alpha, additive; } ImageEntry;
 typedef struct { uint32_t bones, joints, parts, vertices, indices, clips; uint16_t hook[3], muzzle; } Mesh;
 typedef struct { float m[3][4]; } Matrix;
 typedef struct { uint16_t parent, name; float pos[3], rot[4], scale, alpha; } Bone;
@@ -46,7 +46,7 @@ typedef struct { const Clip *clip; float time; } Sample;
 typedef struct {
     uint32_t suit, stunt, flags, type, appearance;
     char ref[20];
-    float x, y, clock, stride, changed, started, duration, speed;
+    float x, y, clock, stride, changed, started, duration, speed, openingUntil;
     int action, motion, prop, style;
     WorldPoint muzzle;
     float muzzleTime, seconds;
@@ -423,8 +423,19 @@ static bool partyActor(uint32_t id) {
     return false;
 }
 
+// WF_OPEN changes in the interaction tick, before the next draw. Keep the
+// sight line blocked across that frame and the door's actual opening take.
+bool castDoorOpening(uint32_t id) {
+    const Playback *p=bank.play+id;
+    return p->initialized && p->type==W_DOOR && p->suit &&
+           (!(p->flags&WF_OPEN) || world.clock<p->openingUntil);
+}
+
 static void advance(Playback *p, const WorldObject *o) {
-    if ((o->flags ^ p->flags) & (WF_OPEN | WF_DEAD)) p->changed = world.clock;
+    if ((o->flags ^ p->flags) & (WF_OPEN | WF_DEAD)) {
+        p->changed = world.clock;
+        p->openingUntil=0;
+    }
     p->flags = o->flags;
     float elapsed = world.clock-p->clock;
     if (elapsed<=0) return;
@@ -501,6 +512,7 @@ static Sample sample(const Rig *r, Playback *p, const WorldObject *o, uint32_t i
     else if (world.combat && ((o->flags & WF_HOSTILE) || partyActor(id))) action = 19;
     if (transition>=0 && (c=findClip(r,transition))) {
         float t = world.clock-p->changed;
+        if (o->type==W_DOOR && (o->flags&WF_OPEN)) p->openingUntil=p->changed+c->seconds;
         if (t<c->seconds || !findClip(r,action)) return (Sample){c,fminf(t,c->seconds)};
     }
     c = action==19 && p->style ? findClip(r,605+p->style*10) : NULL;
@@ -615,6 +627,13 @@ static inline void skinPoint(const Skin *v, float out[3]) {
     }
 }
 
+static bool additivePart(const WorldObject *o,const Part *p,uint16_t textureId) {
+    if (textureId && bank.images[textureId-1].additive) return true;
+    // Older CST1 banks omitted TXI blending. Both PLC_FrcDist layers are
+    // additive; the metal frame of the second force-cage rig stays opaque.
+    return o->type==W_PLACEABLE && (o->appearance==151 || (o->appearance==173 && p->node>=11));
+}
+
 #ifdef __3DS__
 static void drawShots(Point eye) {
     bool active=false;
@@ -703,7 +722,47 @@ static C3D_Tex *texture(uint16_t id) {
     return tex;
 }
 
-static void drawPiece(const Rig *r, uint16_t override) {
+// Opaque actors must be in the depth buffer before drawing a field in front
+// of them. The streamed vertices, indices and textures are pinned this frame.
+typedef struct {
+    C3D_Mtx matrix;
+    const Vertex *vertices;
+    const uint16_t *indices;
+    C3D_Tex *texture;
+    uint32_t count;
+    uint8_t alpha;
+    bool additive;
+} Layer;
+static Layer layers[VISIBLE*2];
+static unsigned layerCount;
+
+static void drawLayers(int transform) {
+    if (!layerCount) return;
+    C3D_TexEnv *env=C3D_GetTexEnv(0);
+    C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_CONSTANT,0);
+    C3D_AlphaTest(false,GPU_ALWAYS,0);
+    C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_COLOR);
+    for (int pass=0; pass<2; ++pass) {
+        C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,pass ? GPU_ONE : GPU_ONE_MINUS_SRC_ALPHA,GPU_ONE,GPU_ZERO);
+        for (unsigned i=layerCount; i && C3D_GetCmdBufUsage()<.8f; --i) {
+            Layer *l=layers+i-1;
+            if (l->additive!=pass) continue;
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,transform,&l->matrix);
+            C3D_BufInfo *buf=C3D_GetBufInfo();
+            BufInfo_Init(buf);
+            BufInfo_Add(buf,l->vertices,sizeof(Vertex),3,0x210);
+            C3D_TexEnvColor(env,(uint32_t)l->alpha<<24);
+            C3D_TexBind(0,l->texture);
+            C3D_DrawElements(GPU_TRIANGLES,l->count,C3D_UNSIGNED_SHORT,l->indices);
+        }
+    }
+    C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_TEXTURE1,0);
+    C3D_AlphaTest(true,GPU_GREATER,127);
+    C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_ALL);
+    C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
+}
+
+static void drawPiece(const Rig *r, uint16_t override,const WorldObject *o,const C3D_Mtx *matrix) {
     if (!r->mesh->vertices) return;
     Vertex *dest=bank.stream+bank.used;
     bank.used+=r->mesh->vertices;
@@ -719,12 +778,21 @@ static void drawPiece(const Rig *r, uint16_t override) {
     BufInfo_Add(buf,dest,sizeof(Vertex),3,0x210);
     for (uint32_t i=0; i<r->mesh->parts; ++i) {
         const Part *p=r->parts+i;
-        if (bank.alpha[p->node]<=.005f) continue;
+        float alpha=bank.alpha[p->node];
+        if (alpha<=.005f) continue;
+        uint16_t image=override ? override : p->texture;
+        bool additive=additivePart(o,p,image);
         uint32_t count=p->count;
         while (i+1<r->mesh->parts && (override || r->parts[i+1].texture==p->texture) &&
-               bank.alpha[r->parts[i+1].node]>.005f) count+=r->parts[++i].count;
-        C3D_Tex *tex=texture(override ? override : p->texture);
-        if (tex) {
+               bank.alpha[r->parts[i+1].node]==alpha && additivePart(o,r->parts+i+1,image)==additive)
+            count+=r->parts[++i].count;
+        C3D_Tex *tex=texture(image);
+        if (!tex) continue;
+        if (additive || alpha<.999f) {
+            if (layerCount<VISIBLE*2)
+                layers[layerCount++]=(Layer){*matrix,dest,r->indices+p->start,tex,count,
+                                             (uint8_t)(fminf(alpha,1)*255+.5f),additive};
+        } else {
             C3D_TexBind(0,tex);
             C3D_DrawElements(GPU_TRIANGLES,count,C3D_UNSIGNED_SHORT,r->indices+p->start);
         }
@@ -820,11 +888,11 @@ static void drawObject(uint32_t id, const C3D_Mtx *vp, int transform) {
     recordMuzzle(p,body,pos,yaw);
     Matrix hooks[3];
     for (int i=1; i<4; ++i) if (rigs[i].mesh) hooks[i-1]=bank.pose[body->hook[i-1]];
-    drawPiece(rigs,s->piece[0].texture);
+    drawPiece(rigs,s->piece[0].texture,o,&matrix);
     for (int i=1; i<4; ++i) if (rigs[i].mesh) {
         pose(rigs+i,i==1 ? anim : (Sample){0},hooks+i-1);
         if (i==2) recordMuzzle(p,rigs[i].mesh,pos,yaw);
-        drawPiece(rigs+i,s->piece[i].texture);
+        drawPiece(rigs+i,s->piece[i].texture,o,&matrix);
     }
 }
 
@@ -832,7 +900,7 @@ void castDraw(const C3D_Mtx *vp, Point eye, C3D_Tex *shading, int transform,
               const uint32_t *exclude, int count) {
     if (!bank.file) return;
     ++bank.frame;
-    bank.used=0;
+    bank.used=layerCount=0;
     Choice selected[VISIBLE];
     int n=choose(selected,vp,eye,exclude,count);
     C3D_TexBind(1,shading);
@@ -840,6 +908,7 @@ void castDraw(const C3D_Mtx *vp, Point eye, C3D_Tex *shading, int transform,
         uint32_t id=selected[i].id;
         drawObject(id,vp,transform);
     }
+    drawLayers(transform);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,transform,vp);
     drawShots(eye);
 }

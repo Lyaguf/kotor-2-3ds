@@ -37,6 +37,10 @@ def check_textures(res):
     assert raw[white[0]:white[0]+128] == bytes([255])*128
     assert raw[black[0]:black[0]+128] == bytes(128)
     assert len(raw) == 28+3*128
+    del raw
+    for ref, glow in [('plc_frcdist02', 1), ('plc_frcdist01', 1), ('plc_marker1', 0)]:
+        index = bank._texture(ref)
+        assert index and unpack('<I4H', bank.tex_index[index-1])[-1] == glow
 
 
 def reference(res, out):

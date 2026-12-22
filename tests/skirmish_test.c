@@ -47,6 +47,65 @@ static void recovery(void) {
     step(1);
     assert(!worldGet(med) && world.objects[pc].hp>1 && position(foe).x<8);
 }
+static void encounter(void) {
+    reset();
+    uint32_t pc=worldPC(),guard=actor(1,20),backup=actor(1,15);
+    assert(world.objects[guard].race!=5);
+    world.objects[guard].stats[0]=30;
+    game.random=12832;
+    worldAction(guard,37,pc,(WorldPos){0},0,0);
+    step(8);
+    skirmishFeat(guard,pc,28);
+    assert(!world.combat && !worldBusy() && !area.actors[guard].attack);
+    world.objects[guard].pos.x=1.5f;
+    uint32_t door=world.count++;
+    world.objects[door]=(WorldObject){.type=W_DOOR,.pos={.75f,0,0,0}};
+    worldAttack(guard,pc);
+    assert(!world.combat && !area.actors[guard].attack);
+    world.objects[door].flags|=WF_OPEN;
+    world.objects[backup].flags|=WF_PERCEIVED;
+    start(guard,pc);
+    skirmishFeat(backup,pc,28);
+    assert(fight.targets==1 && !tracks[backup].active && !area.actors[backup].attack);
+    fight.pause=false;
+    fight.plan[pc].hold=true;
+    area.actors[pc].attack=0;
+    int hp=world.objects[pc].hp;
+    step(8);
+    assert(tracks[guard].swings);
+    world.objects[door].flags&=~WF_OPEN;
+    step(40);
+    assert(!world.combat && world.objects[pc].hp==hp && !area.actors[guard].attack);
+    world.objects[door].flags|=WF_OPEN;
+    start(guard,pc);
+    fight.pause=false;
+    fight.plan[pc].hold=true;
+    area.actors[pc].attack=0;
+    step(20);
+    assert(world.objects[pc].hp<hp && !area.actors[backup].attack);
+    world.objects[backup].pos.x=8;
+    step(6);
+    assert(area.actors[backup].attack==pc && fight.targets==2);
+}
+static void miningLaser(void) {
+    reset();
+    uint32_t pc=worldPC(),id=actor(1,8);
+    WorldObject *foe=world.objects+id;
+    foe->race=5; foe->classes[0]=7; foe->levels[0]=1; foe->stats[1]=8;
+    foe->combat.balance=2;
+    memset(foe->feats,0,sizeof foe->feats);
+    foe->feats[93/32]|=1u<<(93%32);
+    world.objects[worldSpawn("mininglaser",W_ITEM,position(id),id,1)].slot=RIGHT;
+    world.objects[worldSpawn("g_i_crhide015",W_ITEM,position(id),id,1)].slot=17;
+    skirmishBalance(id);
+    Gear a=equipped(id,pc),b=equipped(pc,id);
+    Order basic={.move=BASIC,.target=pc};
+    assert(a.ac==8 && accuracy(&a,&b,a.main,basic,false)==-3);
+    int hp=world.objects[pc].hp;
+    game.random=12832; // d20=17 against Defense 14, then 1 on the d8.
+    strike(id,&(Track){.order=basic,.swings=1});
+    assert(area.actors[id].attackResult==1 && world.objects[pc].hp==hp-1);
+}
 static void opponents(void) {
     reset();
     uint32_t pc=worldPC(),first=actor(1,2),second=actor(1,3);
@@ -166,7 +225,7 @@ int main(int argc,char **argv) {
     // 3C-FD and Mira share party slot 7, but never a portrait.
     const uint16_t *droid=skirmishPortrait(57), *mira=skirmishPortrait(456);
     assert(droid && mira && memcmp(droid,mira,32*32*sizeof(*droid)));
-    recovery(); opponents(); scriptOrder(); scriptedParty(); rangedRound(); bash(); spawnScaling();
+    recovery(); encounter(); miningLaser(); opponents(); scriptOrder(); scriptedParty(); rangedRound(); bash(); spawnScaling();
     skirmishExit(); worldExit(); plotFree(); fclose(f);
     return 0;
 }
