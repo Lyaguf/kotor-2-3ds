@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from resources import Resources
 
 
@@ -55,8 +55,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         tmp = Path(tmp)
         runner = tmp / ('ncs_test.exe' if sys.platform == 'win32' else 'ncs_test')
-        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                        HERE / 'ncs.c', Path(__file__).with_name('ncs_test.c'), '-o', runner], check=True)
+        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                        HERE / 'src' / 'ncs.c', Path(__file__).with_name('ncs_test.c'), '-o', runner], check=True)
         check(args.game, None, tmp, runner)
         if args.mod:
             check(args.game, args.mod, tmp, runner)

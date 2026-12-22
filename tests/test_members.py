@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from members import rules
 from module import fields, table
 from objects import WorldObject, write_template
@@ -89,8 +89,8 @@ def main():
         cc.append('cc')
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         runner = Path(tmp) / ('members.exe' if sys.platform == 'win32' else 'members')
-        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                        HERE / 'ncs.c', HERE / 'members.c', Path(__file__).with_name('members_test.c'),
+        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                        HERE / 'src' / 'ncs.c', HERE / 'src' / 'members.c', Path(__file__).with_name('members_test.c'),
                         '-o', runner, '-lm'], check=True)
         path = Path(tmp) / 'members.dat'
         for mod in ([None, args.mod] if args.mod else [None]):

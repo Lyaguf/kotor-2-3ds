@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from pack import decode
 from plot import write_plot
 from resources import Resources
@@ -30,8 +30,8 @@ def main():
     sources = 'plot creation world engine area progression commands ncs talks members effects skirmish'.split()
     with tempfile.TemporaryDirectory(dir=HERE/'tests') as tmp:
         runner = Path(tmp)/('sheets.exe' if sys.platform == 'win32' else 'sheets')
-        subprocess.run([*compiler, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-I', HERE,
-                        *(HERE/(name+'.c') for name in sources), HERE/'tests'/'sheets_test.c',
+        subprocess.run([*compiler, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-I', HERE / 'src',
+                        *(HERE/'src'/(name+'.c') for name in sources), HERE/'tests'/'sheets_test.c',
                         '-o', runner, '-lm'], check=True)
         asset = Path(tmp)/'sheets.dat'
         for mod in ([None, args.mod] if args.mod else [None]):

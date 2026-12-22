@@ -14,7 +14,7 @@ import audioop
 from struct import unpack_from
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 import soundtrack as st
 from module import fields, table
 from resources import Resources
@@ -181,8 +181,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         scratch = Path(tmp)
         runner = scratch / ('soundtrack.exe' if sys.platform == 'win32' else 'soundtrack')
-        subprocess.run([*cc, '-std=c11', '-O2', '-Werror', '-Wall', '-Wextra', '-I', HERE,
-                        '-DSOUNDTRACK_ROOT="."', HERE / 'soundtrack.c',
+        subprocess.run([*cc, '-std=c11', '-O2', '-Werror', '-Wall', '-Wextra', '-I', HERE / 'src',
+                        '-DSOUNDTRACK_ROOT="."', HERE / 'src' / 'soundtrack.c',
                         Path(__file__).with_name('soundtrack_test.c'), '-o', runner], check=True)
         fixture(scratch, runner)
         if args.audio:

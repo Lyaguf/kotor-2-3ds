@@ -14,7 +14,7 @@ from story import dialog_text, localized, write_story, write_voices
 from plot import write_plot
 from ui import write_ui
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 GAME = HERE.parent
 AREA = '001ebo'
 

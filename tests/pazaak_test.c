@@ -1,7 +1,7 @@
 // Include the rules unit so deterministic edge cases can start mid-set.
 #undef NDEBUG
 #include <assert.h>
-#include "../pazaak.c"
+#include "../src/pazaak.c"
 
 static PazaakResult result;
 

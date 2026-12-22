@@ -2,7 +2,7 @@
 #undef NDEBUG
 #endif
 #include <assert.h>
-#include "../skirmish.c"
+#include "../src/skirmish.c"
 
 static void reset(void) {
     skirmishExit();

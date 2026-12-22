@@ -50,6 +50,7 @@ def run(case, cc, folder, version, trace):
     sources = SOURCES + (['skirmish', 'sheets'] if case in ('tutorial', 'campaign', 'bash') else [])
     if case == 'bash':
         sources.append('nav')
+    sources = ['src/' + name for name in sources]
     if case in ('peragus', 'telos', 'campaign'):
         sources.append('tests/peragus')
     if case in ('den', 'telos', 'dxun', 'campaign'):
@@ -61,7 +62,7 @@ def run(case, cc, folder, version, trace):
         sources.extend(('tests/voyage_dan', 'tests/voyage_ond', 'tests/voyage_nar'))
     if case == 'swoop':
         sources.append('tests/swoop_driver')
-    subprocess.run([*compiler, '-std=c11', '-O1', '-UNDEBUG', '-Wall', '-Wextra', '-Werror', '-I', HERE,
+    subprocess.run([*compiler, '-std=c11', '-O1', '-UNDEBUG', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
                     *(HERE / (name + '.c') for name in sources), HERE / 'tests/paths.c', path,
                     '-o', runner, '-lm'], check=True)
     for variant in (['vanilla', 'restored'] if version == 'both' else [version]):

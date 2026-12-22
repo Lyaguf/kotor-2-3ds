@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from cast import _Cast, write_cast
 from fighters import Fighters, START
 from pack import decode

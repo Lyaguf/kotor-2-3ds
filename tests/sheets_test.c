@@ -1,6 +1,6 @@
 #undef NDEBUG
 #include <assert.h>
-#include "../sheets.c"
+#include "../src/sheets.c"
 
 static bool press(uint32_t key) { return sheetsInput(key,(touchPosition){0}); }
 static void openArea(const char *module) {

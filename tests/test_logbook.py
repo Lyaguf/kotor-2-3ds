@@ -10,7 +10,7 @@ import tempfile
 from zlib import crc32
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from logbook import write_logbook
 from module import fields, table
 from resources import Resources

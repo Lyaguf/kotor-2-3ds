@@ -1,6 +1,6 @@
 #undef NDEBUG
 #include <assert.h>
-#include "../cast.c"
+#include "../src/cast.c"
 
 World world;
 static WorldObject object[W_FIRST+5];
