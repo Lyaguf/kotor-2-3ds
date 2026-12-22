@@ -606,6 +606,20 @@ static const char *execute(Machine *m, uint32_t limit, NcsResult *out) {
             case RSADD: case CONST: {
                 error = reserve(m, 1);
                 if (error) return error;
+                // The compiler initializes integer globals with RSADD, CONST,
+                // CPDOWNSP -8,4, MOVSP -4. AI scripts repeat this hundreds of
+                // times per actor. Keep the original step and stack limits.
+                static const uint8_t assign[] = {
+                    CPDOWNSP,1,255,255,255,248,0,4, MOVSP,0,255,255,255,252
+                };
+                if (op == RSADD && t == INT && limit-out->steps >= 3 && sp < MAX_SLOTS-1 &&
+                    m->size-pc >= 8+sizeof(assign) && p[2] == CONST && p[3] == INT &&
+                    !memcmp(p+8, assign, sizeof(assign))) {
+                    m->stack[m->sp++] = (Cell){.type='i', .i=(int32_t)u32(p+4)};
+                    out->steps += 3;
+                    next = pc + 8 + sizeof(assign);
+                    break;
+                }
                 Cell c = {.type=types[t], .s=NULL};
                 if (t == STRING) {
                     if (op == CONST && u16(p+2)) {

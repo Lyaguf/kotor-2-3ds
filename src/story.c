@@ -98,7 +98,7 @@ bool storyLoad(FILE *file, Scene *scene) {
         DSP_FlushDataCache(audio, data.samples*sizeof(s16));
         ndspChnSetFormat(0, NDSP_FORMAT_MONO_PCM16);
         ndspChnSetRate(0, 22050);
-        float mix[12] = {1, 1};
+        float mix[12] = {.8f, .8f};
         ndspChnSetMix(0, mix);
     } else if (audio) {
         linearFree(audio);

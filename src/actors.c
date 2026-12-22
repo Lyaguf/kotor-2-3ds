@@ -230,7 +230,7 @@ static bool loadAudio(FILE *file) {
     for (int i = 1; i <= 2; ++i) {
         ndspChnSetFormat(i, NDSP_FORMAT_MONO_PCM16);
         ndspChnSetRate(i, 22050);
-        float mix[12] = {.72f, .72f};
+        float mix[12] = {.45f, .45f};
         ndspChnSetMix(i, mix);
     }
     return true;
