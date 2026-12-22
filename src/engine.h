@@ -116,6 +116,7 @@ void worldLock(uint32_t id,bool locked);
 void worldUnlock(uint32_t id,uint32_t actor,int skill);
 bool worldPick(uint32_t id,uint32_t actor,int skill,int bonus);
 void worldBurn(uint32_t id);
+int worldMineEffect(int trap);
 bool worldBashable(const WorldObject *obj);
 bool worldExplosive(const WorldObject *obj,const WorldObject *it);
 bool worldBlast(uint32_t actor,uint32_t target,uint32_t item);

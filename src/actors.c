@@ -1,4 +1,5 @@
 #include "actors.h"
+#include "glow.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -250,24 +251,7 @@ void actorsPause(bool paused) {
 
 static bool makeGlow(void) {
     fx.vertices = linearAlloc(MAX_SPRITES*6*sizeof(Vertex));
-    if (!fx.vertices || !C3D_TexInit(&fx.glow, 64, 32, GPU_RGB565)) return false;
-    // Two Morton-tiled cells: a radial falloff and a soft selection ring.
-    u16 *texels = fx.glow.data;
-    for (int y = 0; y < 32; ++y) for (int x = 0; x < 32; ++x) {
-        int a = 0;
-        for (int i = 0; i < 3; ++i) a |= ((x>>i)&1)<<(2*i) | ((y>>i)&1)<<(2*i+1);
-        float dx = (x-15.5f)/16, dy = (y-15.5f)/16;
-        float d2 = dx*dx+dy*dy;
-        float f = fmaxf(0, 1-d2);
-        float ring = fmaxf(0, 1-7*fabsf(sqrtf(d2)-.82f));
-        int index = ((y>>3)*8+(x>>3))*64+a;
-        texels[index] = (u16)(31*f*f)*0x0841;
-        texels[index+4*64] = (u16)(31*ring)*0x0841;
-    }
-    C3D_TexFlush(&fx.glow);
-    C3D_TexSetFilter(&fx.glow, GPU_LINEAR, GPU_LINEAR);
-    C3D_TexSetWrap(&fx.glow, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-    return true;
+    return fx.vertices && glowInit(&fx.glow);
 }
 
 static bool loadActor(FILE *file, const u32 *models, int index) {

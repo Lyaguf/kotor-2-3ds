@@ -11,6 +11,7 @@
 #include "gallery.h"
 #include "cinema.h"
 #include "cast.h"
+#include "ordnance.h"
 #include "soundtrack.h"
 #include "language.h"
 #include "ui.h"
@@ -56,12 +57,13 @@ bool journeyLoad(FILE *f) {
     const PlotResource *combat=plotFind(3,"","skirmish");
     if (end<0 || !plotRead(combat) || !skirmishLoad(f) || !readBank("logbook",logbookLoad) ||
         !readBank("pazaak",pazaakLoad) || !readBank("cinema",cinemaOpen) || !readBank("cast",castOpen) ||
-        !readBank("sheets",sheetsLoad) || fseek(f,end,SEEK_SET)) return false;
+        !readBank("sheets",sheetsLoad) || fseek(f,end,SEEK_SET) || !ordnanceOpen()) return false;
     sound=soundtrackInit();
     return true;
 }
 static void closeArea(void) {
     skirmishExit();
+    ordnanceReset();
     navClose(); sectorClose();
     if (sound) soundtrackStop(SOUND_ALL);
     combatMusic=false;
@@ -76,6 +78,7 @@ void journeyExit(void) {
     if (mode!=INACTIVE) finish();
     else movieStop(); // The title gallery shares the film decoder and DSP.
     if (sound) soundtrackShutdown();
+    ordnanceClose();
     castClose(); cinemaClose(); logbookExit(); sheetsExit(); pazaakFree(); plotFree();
 }
 bool journeyActive(void) { return mode!=INACTIVE; }
@@ -117,6 +120,11 @@ static void visual(int id,const NcsValue *a) {
 }
 static void effect(uint32_t actor,WorldPos at,int id,float duration) {
     if (id==6002) { rumble=duration>0 ? duration : .45f; return; }
+    const char *blast=ordnanceBurst(point(at),id);
+    if (blast) {
+        if (audioOn() && worldDistance(at,position(worldPC()))<24) soundtrackPlay(blast);
+        return;
+    }
     if (worldGet(actor) && actor!=worldPC() && worldGet(worldPC())) {
         castShot(worldPC(),actor,duration>0 && duration<1 ? duration : .33f,0xfffdcc77);
     } else if (actor==worldPC() || worldDistance(at,position(worldPC()))<4) flash=.16f;
@@ -512,7 +520,10 @@ static void radar(bool full) {
         if (!o || o->owner || o->flags&(WF_HIDDEN|WF_DEAD) || i==worldPC()) continue;
         int x=cx+(o->pos.x-p.x)*scale,y=cy-(o->pos.y-p.y)*scale;
         if (x<=x0+2 || x>=x0+w-2 || y<=y0+2 || y>=y0+h-2) continue;
-        if (o->type==W_CREATURE) uiRect(x-1,y-1,3,3,worldReputation(i,worldPC())<=10 ? 0xf907 : MINT);
+        if (o->type==W_CREATURE) {
+            if (worldReputation(i,worldPC())<=10) continue;
+            uiRect(x-1,y-1,3,3,MINT);
+        }
         else if (o->type==W_DOOR || (o->type==W_WAYPOINT && o->flags&WF_USABLE)) uiRect(x-1,y-1,3,3,(o->flags&WF_LOCKED) ? 0xfca0 : PALE);
         if (i==selected) uiRect(x-2,y-2,5,5,GOLD);
     }

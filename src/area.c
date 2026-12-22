@@ -246,22 +246,48 @@ bool worldBashable(const WorldObject *obj) {
     return !(obj->flags&(WF_PLOT|WF_MIN_HP)) && !*obj->key &&
         (!(obj->flags&WF_KEY) || (obj->type==W_PLACEABLE && *obj->scripts[WE_DAMAGE]));
 }
-bool worldExplosive(const WorldObject *obj,const WorldObject *it) {
-    if (!obj || obj->flags&WF_NO_BLAST || !it || it->type!=W_ITEM || it->baseItem!=58 || it->slot>=0 || !membersInParty(it->owner)) return false;
-    // traps.2da groups strong/devastating kits separately from the first
-    // three grades. Only frag, plasma and sonic mines damage locks.
-    static const uint8_t explosive[]={3,4,5,19,20, 6,7,8,21,22, 14,15,16,25,26};
-    for (unsigned i=0;i<COUNT(explosive);++i) {
-        const PlotRow *r=plotRow(P_TRAPS,explosive[i]);
-        if (r && !strcasecmp(it->ref,r->trap.kit)) return true;
-    }
-    return false;
+// traps.2da groups strong/devastating kits separately. The two rockfalls
+// have their own scripts and are not ground mines.
+int worldMineEffect(int trap) {
+    static const uint16_t effects[]={
+        3004,3004,3004, 3003,3003,3003, 3010,3010,3010, 3006,3006,3006, 0,0,
+        3007,3007,3007, 3004,3004, 3003,3003, 3010,3010, 3006,3006, 3007,3007
+    };
+    return (unsigned)trap<COUNT(effects) ? effects[trap] : 0;
 }
+static bool trapKnown(const WorldObject *o) {
+    return (o->flags&WF_PERCEIVED) || membersInParty(o->owner) || membersSkill(worldPC(),3)+20>=o->level;
+}
+bool worldMineVisible(const WorldObject *o) {
+    return o->type==W_TRIGGER && (o->flags&WF_TRAP) && !(o->flags&(WF_DESTROYED|WF_HIDDEN)) &&
+        worldMineEffect(o->trap) && trapKnown(o);
+}
+static int lockBlast(const WorldObject *obj,const WorldObject *it) {
+    if (!obj || obj->flags&WF_NO_BLAST || !it || it->type!=W_ITEM || it->baseItem!=58 || it->slot>=0 || !membersInParty(it->owner)) return 0;
+    for (unsigned i=0;i<plotCount(P_TRAPS);++i) {
+        int effect=worldMineEffect(i);
+        if (effect!=3003 && effect!=3010 && effect!=3007) continue;
+        const PlotRow *r=plotRow(P_TRAPS,i);
+        if (r && !strcasecmp(it->ref,r->trap.kit)) return effect;
+    }
+    return 0;
+}
+bool worldExplosive(const WorldObject *obj,const WorldObject *it) { return lockBlast(obj,it)!=0; }
 bool worldBlast(uint32_t actor,uint32_t target,uint32_t item) {
     WorldObject *obj=worldGet(target),*it=worldGet(item);
-    if (!worldExplosive(obj,it) || !(obj->flags&WF_LOCKED) || membersSkill(actor,1)<1) return false;
+    int effect=lockBlast(obj,it);
+    if (!effect || !(obj->flags&WF_LOCKED) || membersSkill(actor,1)<1) return false;
+    WorldPos charge=obj->pos;
+    charge.z+=obj->type==W_DOOR ? .85f : .45f;
+    if (obj->type==W_DOOR) {
+        WorldPos p=position(actor);
+        float c=cosf(charge.yaw*RAD),s=sinf(charge.yaw*RAD);
+        float side=copysignf(DOOR_CLEARANCE+.05f,(p.x-charge.x)*c+(p.y-charge.y)*s);
+        charge.x+=side*c; charge.y+=side*s;
+    }
     worldAction(actor,300,target,obj->pos,1,33);
     membersConsume(item,1);
+    worldVisual(target,charge,effect,0);
     worldVisual(target,obj->pos,6002,.6f);
     worldLock(target,false);
     if (!worldBusy()) worldUse(target);
@@ -309,8 +335,7 @@ static float interactDistance(uint32_t id) {
     if (o->type==W_PLACEABLE && !(o->flags&(WF_USABLE|WF_INVENTORY|WF_TRAP)) && !*o->talk && !*o->scripts[WE_USE]) return INFINITY;
     if (o->type==W_DOOR && (o->flags&WF_OPEN) && !*o->destination && !*o->scripts[WE_CLICK]) return INFINITY;
     if (o->type==W_TRIGGER) {
-        if (!(o->flags&WF_TRAP) || (!(o->flags&WF_PERCEIVED) && !membersInParty(o->owner) &&
-            membersSkill(worldPC(),3)+20<o->level)) return INFINITY;
+        if (!(o->flags&WF_TRAP) || !trapKnown(o)) return INFINITY;
     } else if (!(o->type&(W_DOOR|W_PLACEABLE|W_STORE|W_CREATURE|W_ITEM))) return INFINITY;
     WorldPos p=position(worldPC());
     float d=worldDistance(p,o->pos);

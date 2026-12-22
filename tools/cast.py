@@ -163,7 +163,19 @@ class _Cast:
             atlas = [re.search(rb'num'+axis+rb'\s+(\d+)', txi) for axis in (b'x', b'y')]
             if all(atlas):
                 x, y = (max(1, int(m[1])) for m in atlas)
-                image = image.crop((0, 0, image.width//x, image.height//y))
+                w, h = image.width//x, image.height//y
+                # Both Peragus barriers tile vertically. Store individual
+                # frames so repeating UVs never bleed into another cell.
+                if (ref, x, y) in (('per_dr03a', 4, 4), ('per_dr03b', 2, 2)):
+                    for i in range(x*y):
+                        u, v = i % x*w, i//x*h
+                        frame = image.crop((u, v, u+w, v+h))
+                        self._frame(ref if not i else f'{ref}#{i}', frame, txi, x*y if not i else 1)
+                    return self.textures[ref]
+                image = image.crop((0, 0, w, h))
+        return self._frame(ref, image, txi, b'blending additive' in txi)
+
+    def _frame(self, ref, image, txi, additive):
         alpha = False
         if b'envmaptexture' in txi:
             ambient = image.getchannel('A').point(lambda a: (255-a)*.30)
@@ -179,7 +191,7 @@ class _Cast:
         dims = tuple(max(8, 1 << (n-1).bit_length()) for n in image.size)
         if image.size != dims:
             image = image.resize(dims, Image.Resampling.LANCZOS)
-        return self._image(ref, image, alpha, b'blending additive' in txi)
+        return self._image(ref, image, alpha, additive)
 
     def _material(self, mdl, h, tex, model):
         texture = self._texture(tex)
