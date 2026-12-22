@@ -41,13 +41,8 @@ def prepare(game, mod, folder, variant):
     prepare_walkmeshes(resources, archive)
 
 
-def run(case, cc, folder, version, trace):
-    compiler = [cc, 'cc'] if Path(cc).stem.lower() == 'zig' else [cc]
-    if case in CHAPTERS:
-        compiler.append(f'-Dcases={case}Cases')
-    path = HERE / 'tests' / f'quests_{case}.c'
-    runner = folder / (path.stem + ('.exe' if sys.platform == 'win32' else ''))
-    sources = SOURCES + (['skirmish', 'sheets'] if case in ('tutorial', 'campaign', 'bash') else [])
+def scenario_sources(case):
+    sources = SOURCES + (['skirmish', 'sheets'] if case in ('tutorial', 'peragus', 'telos', 'campaign', 'bash') else [])
     if case == 'bash':
         sources.append('nav')
     sources = ['src/' + name for name in sources]
@@ -62,8 +57,16 @@ def run(case, cc, folder, version, trace):
         sources.extend(('tests/voyage_dan', 'tests/voyage_ond', 'tests/voyage_nar'))
     if case == 'swoop':
         sources.append('tests/swoop_driver')
+    return sources + ['tests/paths', f'tests/quests_{case}']
+
+
+def run(case, cc, folder, version, trace):
+    compiler = [cc, 'cc'] if Path(cc).stem.lower() == 'zig' else [cc]
+    if case in CHAPTERS:
+        compiler.append(f'-Dcases={case}Cases')
+    runner = folder / (f'quests_{case}' + ('.exe' if sys.platform == 'win32' else ''))
     subprocess.run([*compiler, '-std=c11', '-O1', '-UNDEBUG', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
-                    *(HERE / (name + '.c') for name in sources), HERE / 'tests/paths.c', path,
+                    *(HERE / (name + '.c') for name in scenario_sources(case)),
                     '-o', runner, '-lm'], check=True)
     for variant in (['vanilla', 'restored'] if version == 'both' else [version]):
         subprocess.run([runner, (folder / (variant+'.plt')).resolve(), variant, *(['trace'] if trace else [])], cwd=HERE, check=True)

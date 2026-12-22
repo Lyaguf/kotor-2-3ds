@@ -186,6 +186,8 @@ static void prologue(void) {
     assert((objects[t3].flags&WF_HIDDEN) && !spawns[t3]);
     assert(PC(11,NUM(8)).i && noArgs(t3,548).o==t3 && spawns[t3]==1);
     uint32_t laser=membersSlot(t3,4);
+    assert(PC(286,NUM(5),OBJ(t3)).i && !PC(286,NUM(7),OBJ(t3)).i);
+    assert(!PC(286,NUM(4),OBJ(t3)).i && !PC(286,NUM(2),OBJ(t3)).i);
     assert(worldGet(laser) && !strcasecmp(objects[laser].tag,"MiningLaser") && objects[laser].owner==t3);
     run("a_add3cfd",0,0);
     assert(!worldGet(droid) && locals[cfd]==71 && membersSlot(cfd,4)==blaster);
@@ -329,6 +331,11 @@ static void store(void) {
 
 static void progression(void) {
     reset();
+    // Repair is usable untrained; Demolitions and Security require a rank.
+    assert(!PC(870,NUM(5),OBJ(W_EXILE)).i && PC(286,NUM(5),OBJ(W_EXILE)).i);
+    assert(!PC(286,NUM(1),OBJ(W_EXILE)).i && !PC(286,NUM(6),OBJ(W_EXILE)).i);
+    PC(869,OBJ(W_EXILE),NUM(1),NUM(1));
+    assert(PC(286,NUM(1),OBJ(W_EXILE)).i);
     int strength=initial.stats[0], reflex=initial.saves[1];
     run("a_adjust_str",2,0);
     assert(run("c_ac_str_gt",strength,0));

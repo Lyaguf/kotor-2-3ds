@@ -247,10 +247,13 @@ bool worldBashable(const WorldObject *obj) {
         (!(obj->flags&WF_KEY) || (obj->type==W_PLACEABLE && *obj->scripts[WE_DAMAGE]));
 }
 bool worldExplosive(const WorldObject *obj,const WorldObject *it) {
-    if (!obj || obj->flags&WF_NO_BLAST || !it || it->type!=W_ITEM || it->baseItem!=58 || !membersInParty(it->owner)) return false;
-    for (unsigned j=0;j<plotCount(P_TRAPS);++j) {
-        const PlotRow *r=plotRow(P_TRAPS,j);
-        if (!strcasecmp(it->ref,r->trap.kit)) return j>=3 && j<=5;
+    if (!obj || obj->flags&WF_NO_BLAST || !it || it->type!=W_ITEM || it->baseItem!=58 || it->slot>=0 || !membersInParty(it->owner)) return false;
+    // traps.2da groups strong/devastating kits separately from the first
+    // three grades. Only frag, plasma and sonic mines damage locks.
+    static const uint8_t explosive[]={3,4,5,19,20, 6,7,8,21,22, 14,15,16,25,26};
+    for (unsigned i=0;i<COUNT(explosive);++i) {
+        const PlotRow *r=plotRow(P_TRAPS,explosive[i]);
+        if (r && !strcasecmp(it->ref,r->trap.kit)) return true;
     }
     return false;
 }

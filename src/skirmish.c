@@ -4,7 +4,6 @@
 #ifdef __3DS__
 #include "sector.h"
 #include "sheets.h"
-#include "soundtrack.h"
 #include "ui.h"
 #include "language.h"
 #endif
@@ -119,7 +118,7 @@ typedef struct {
     Order order;
     float elapsed, blocked, reach;
     uint16_t automatic, requested, opponent;
-    uint8_t swings, index, phase;
+    uint8_t swings, index, phase, ammo[2];
     bool active, offhand, ranged, scripted, queued, repeat, hostile, bash;
 } Track;
 static Track tracks[W_LIMIT];
@@ -318,11 +317,34 @@ static void animation(uint32_t id,int clip,float speed) {
     if (hooks.animate) hooks.animate(id,clip,speed,0);
 }
 static void sound(const char *ref) {
-#ifdef __3DS__
-    if (*ref) soundtrackPlay(ref);
-#else
     if (hooks.audio && *ref) hooks.audio(413,0,ref);
-#endif
+}
+
+// SKR1 predates the ammunition column. Keep the PC baseitems.2da mapping
+// here so installed campaigns can use ammunitiontypes.2da sounds unchanged.
+enum { BLASTER, ION, DISRUPTOR, SONIC };
+static unsigned ammunition(const WorldObject *gun) {
+    switch (gun->baseItem) {
+        case 15: case 18: case 19: return ION; // Bowcasters share ion audio.
+        case 16: case 21: case 24: return DISRUPTOR;
+        case 17: case 22: return SONIC;
+        default: return BLASTER;
+    }
+}
+static const char *discharge(const Track *t) {
+    static const char *const normal[]={"cb_sh_blast1","cb_sh_medbl1","cb_sh_hvybl1","cb_sh_sonbl1"};
+    unsigned ammo=t->ammo[t->offhand && t->index+1==t->swings];
+    if (t->order.move==POWER) return ammo==SONIC ? "cb_sh_pwrblast2" : "cb_sh_pwrblast1";
+    return normal[ammo];
+}
+static const char *impact(const WorldObject *gun,int material) {
+    static const char *const hits[][3]={
+        {"cb_ht_blastarm1","cb_ht_blastleth1","cb_ht_blastmetal"},
+        {"cb_ht_medblarm1","cb_ht_medblleth1","cb_ht_medblmetal"},
+        {"cb_ht_hvyblarm1","cb_ht_hvyblleth1","cb_ht_hvyblmetal"}
+    };
+    unsigned ammo=ammunition(gun);
+    return hits[ammo==SONIC ? DISRUPTOR : ammo][material-3];
 }
 static int damageBonus(int cost) {
     if ((unsigned)cost>=COUNT(rules.bonus)) return 0;
@@ -475,7 +497,7 @@ static void strike(uint32_t id,Track *t) {
         state->damage=lost;
         if (alive(target) && !effectsDebilitated(target)) animation(target,CAST_HIT,1);
         int hitSound=world.objects[target].race==5 ? 5 : b.slot[BODY] ? 3 : 4;
-        sound(ranged(hand) ? (hitSound==5 ? "cb_ht_blastmetal" : "cb_ht_blastarm1") : rules.sound[w->material][hitSound]);
+        sound(ranged(hand) ? impact(hand,hitSound) : rules.sound[w->material][hitSound]);
     } else if (alive(target)) {
         animation(target,deflect>0 ? CAST_DEFLECT : CAST_DODGE,1);
         if (deflect>0) {
@@ -820,6 +842,10 @@ static bool prepare(uint32_t id,Track *t) {
     Gear g=equipped(id,attack);
     Order o=queued ? p->q[0] : choose(id,attack,&g);
     t->ranged=ranged(g.main);
+    if (t->ranged && o.move<SPELL) {
+        t->ammo[0]=ammunition(g.main);
+        t->ammo[1]=g.off ? ammunition(g.off) : t->ammo[0];
+    }
     const WorldObject *victim=world.objects+o.target;
     t->bash=o.move<SPELL && victim->type!=W_CREATURE && (victim->flags&WF_LOCKED);
     t->reach=t->ranged ? weapon(g.main)->range : t->bash ? BASH_REACH : REACH;
@@ -930,9 +956,10 @@ static void advance(uint32_t id,float dt) {
     if (t->phase==1 && time>=contact*.6f) {
         if (t->ranged) {
             if (worldCombatSight(actor->pos,approach(actor->pos,victim))) {
-                sound(t->order.move==POWER ? "cb_sh_pwrblast1" : "cb_sh_blast1");
+                sound(discharge(t));
 #ifdef __3DS__
-                castShot(id,target,contact*.4f,membersInParty(id) ? 0x54dfffff : 0xff4840ff);
+                // PICA constant colors are ABGR; both bolts must pass the alpha test.
+                castShot(id,target,contact*.4f,membersInParty(id) ? 0xffffdf54 : 0xff4840ff);
 #endif
             }
         } else {

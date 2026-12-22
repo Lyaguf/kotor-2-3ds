@@ -126,6 +126,7 @@ static void findFactory(void) {
         // offering the challenge reply. He rejoins after the third death.
         assert(!conversation && !membersInParty(W_NPC+5) && world.unescapable);
         expectStage("hkfactory",20+10*i);
+        engageSquad();
         defeat("HK501"); defeat("HK502"); defeat("HK503");
         assert(!world.unescapable && membersInParty(W_NPC+5));
         assert(worldNumber("000_HK_50_Encounter")==i+1);
@@ -175,6 +176,7 @@ static void defeatBackup(void) {
 enum Production { OFFLINE, BACKUP_FIRST, HOSTILE, LOYAL };
 static void production(enum Production route) {
     expectStage("telosfactory",10); assert(worldPC()==W_NPC+5);
+    if (conversation && !strcasecmp(game.dialogue,"hk50cut")) chooseText("Signing off");
     if (route==BACKUP_FIRST) {
         useTag("Temp_Door1"); assert(worldNumber("298TEL_Droid_Cut")==1);
     }

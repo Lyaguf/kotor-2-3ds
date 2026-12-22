@@ -32,16 +32,16 @@ void inspectScene(void) {
     printf("%s / %s clock %.2f%s%s\n",world.module,worldGet(worldPC()) ? world.objects[worldPC()].name : "missing player",world.clock,world.combat ? " combat" : "",worldError());
     if (!conversation) {
         uint32_t last=area.actors[worldPC()].lastHostile;
-        if (worldGet(last)) printf("Last hostile: %u %s health %d faction %d\n",last,world.objects[last].tag,
-                                  world.objects[last].hp,world.objects[last].faction);
+        if (worldGet(last)) printf("Last hostile: %u %s health %d faction %d\n",(unsigned)last,world.objects[last].tag,
+                                  (int)world.objects[last].hp,(int)world.objects[last].faction);
         for (unsigned j=0;j<commandCount;++j) {
             Command *c=commands+j;
-            printf("actor %u action %u target %u time %.2f %s\n",c->actor,c->action,c->target,c->remaining,c->text);
+            printf("actor %u action %u target %u time %.2f %s\n",(unsigned)c->actor,c->action,(unsigned)c->target,c->remaining,c->text);
         }
         return;
     }
     const TalkNode *n=talk_current(conversation);
-    if (n) printf("%s %u %s: %.250s\n",n->reply ? "reply" : "entry",n->index,n->speaker,n->text);
+    if (n) printf("%s %u %s: %.250s\n",n->reply ? "reply" : "entry",(unsigned)n->index,n->speaker,n->text);
     for (unsigned j=0;j<talk_count(conversation);++j) printf("%u: %.250s\n",j,talk_choice(conversation,j)->text);
 }
 void warp(const char *module,const char *wp) {
@@ -83,7 +83,7 @@ static bool progress(void) {
         if (r.kind==REQ_PLANETS || (r.kind==REQ_PARTY && *r.name)) return true;
         // Presentation, combat and minigame requests are not auto-won here.
         if (r.kind==REQ_CONTAINER || r.kind==REQ_STORE || r.kind==REQ_UNLOCK || r.kind==REQ_PAZAAK || r.kind==REQ_PARTY || r.kind==REQ_TURRET)
-            printf("interactive request %d target %u actor %u\n",r.kind,r.target,r.actor);
+            printf("interactive request %d target %u actor %u\n",r.kind,(unsigned)r.target,(unsigned)r.actor);
     }
     while (conversation && directorMovie(&r))
         if (trace) printf("%s: film %s during %s\n",world.module,r.name,game.dialogue);
@@ -123,11 +123,11 @@ void useObject(uint32_t id) {
             if (selectTarget(id)) break;
         }
         if (!selectTarget(id)) {
-            fprintf(stderr,"%s: cannot target %s (%u) from the HUD\n",world.module,world.objects[id].tag,id);
+            fprintf(stderr,"%s: cannot target %s (%u) from the HUD\n",world.module,world.objects[id].tag,(unsigned)id);
             abort();
         }
     }
-    if (checkTargets && trace) printf("%s: selected %s %u\n",world.module,world.objects[id].tag,id);
+    if (checkTargets && trace) printf("%s: selected %s %u\n",world.module,world.objects[id].tag,(unsigned)id);
     worldUse(id); settle();
 }
 
@@ -151,6 +151,18 @@ static void approach(const WorldObject *o) {
     world.objects[worldPC()].pos=p; settle();
 }
 void stepAt(const char *tag) { approach(worldGet(byTag(tag))); }
+
+void engageSquad(void) {
+    // A cutscene can end beyond aggro range or on the other side of a door.
+    // Killing from there skips combat and removes remains before the last kill.
+    uint32_t door=worldBlocking(position(worldPC()),position(byTag("HK503")));
+    if (door) {
+        useObject(door);
+        assert(world.objects[door].flags&WF_OPEN);
+    }
+    if (!world.combat) stepAt("HK503");
+    assert(world.combat);
+}
 
 // 202TEL has static panels with the same tag as the Cantina door, and
 // 231TEL has an unlinked copy of the transition. Use the actual instance.

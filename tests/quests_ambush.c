@@ -29,6 +29,7 @@ static void ambush(const char *trigger,const char *ref,int entry,int encounters,
     stepAt(trigger);
     hooks.trace=record;
     assert(lines==3 && !conversation && !worldGet(worldFind(trigger,0,W_TRIGGER)));
+    engageSquad();
     assert(world.combat && world.unescapable && !membersInParty(W_NPC+5));
     assert(worldNumber("000_HK_50_Encounter")==encounters);
     expectStage("hkfactory",tracking ? (encounters<3 ? 20+10*encounters : 40) : 0);

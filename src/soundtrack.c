@@ -24,7 +24,7 @@
 #define ENGLISH_MAGIC "DWA2"
 #endif
 enum { VOICE, EFFECT, MUSIC, KINDS, SHARD_BYTES = 512 << 20 };
-enum { SCORE, LINE, FX1, FX2, SLOTS, FIRST_CHANNEL = 4, BUFFERS = 3, FRAMES = 4096 };
+enum { SCORE, LINE, FX1, SLOTS = FX1 + 4, FIRST_CHANNEL = 4, BUFFERS = 3, FRAMES = 4096 };
 typedef struct { char magic[4]; uint32_t count[KINDS], areas, tracks, races, emotions, cues, sounds; } Header;
 typedef struct { char ref[20]; uint32_t part, offset, frames; } Clip;
 typedef struct { char module[12]; uint32_t day, night, battle, delay, first, count; } Area;
@@ -49,7 +49,7 @@ typedef struct {
     unsigned rate, channels;
     int16_t predictor[2];
     uint8_t step[2], low[2];
-    bool loop;
+    bool loop, startedEffect;
 #ifdef BUNDLED_MEDIA
     OpusDecoder *decoder;
     unsigned packetBytes, position;
@@ -202,8 +202,8 @@ void soundtrackStop(unsigned mask) {
     }
     if (mask & SOUND_VOICE) stop(LINE);
     if (mask & SOUND_EFFECTS) {
-        stop(FX1);
-        stop(FX2);
+        for (unsigned i = FX1; i < SLOTS; ++i) stop(i);
+        nextEffect = FX1;
     }
 }
 
@@ -298,7 +298,7 @@ static unsigned decode(Stream *s, int16_t *pcm, unsigned frames) {
 #ifdef BUNDLED_MEDIA
     if (s->decoder) return decodeOpus(s, pcm, frames);
 #endif
-    // All four channels are pumped serially on the main thread.
+    // All channels are pumped serially on the main thread.
     static uint8_t input[FRAMES];
     unsigned ch = s->channels, done = 0;
     if (s->left == s->clip.frames) {
@@ -373,6 +373,7 @@ void soundtrackPause(bool paused) {
 
 static void mix(unsigned slot) {
     float gain = slot == SCORE ? .55f * volume : slot == LINE ? 1.f : .75f;
+    if (slot >= FX1 && !strncmp(streams[slot].clip.ref, "cb_", 3)) gain = .5f;
     float levels[12] = {gain, gain};
     ndspChnSetMix(FIRST_CHANNEL + slot, levels);
 }
@@ -423,6 +424,7 @@ static bool busy(unsigned slot) {
 void soundtrackUpdate(void) {
     for (unsigned slot = 0; slot < SLOTS; ++slot) {
         if (!streams[slot].rate) continue;
+        streams[slot].startedEffect = false;
 #ifdef __3DS__
         pump(slot);
 #endif
@@ -520,12 +522,23 @@ uint32_t soundtrackAlien(int race, int emotion, unsigned variant) {
 
 static uint32_t effect(const char *ref, bool stinger) {
     if (!english.clips[0]) return 0;
-    unsigned other = nextEffect == FX1 ? FX2 : FX1;
-    unsigned slot = busy(nextEffect) && !busy(other) ? other : nextEffect;
-    uint32_t ms = stinger ? 0 : play(slot, EFFECT, ref);
+    const Clip *clip = stinger ? NULL : find(&english, EFFECT, ref);
+    // Identical shots fired on the same tick add in phase and clip the mix.
+    if (clip) for (unsigned i = FX1; i < SLOTS; ++i) {
+        const Stream *s = &streams[i];
+        if (s->startedEffect && !strcmp(clip->ref, s->clip.ref) && busy(i))
+            return ((uint64_t)clip->frames * 1000 + s->rate - 1) / s->rate;
+    }
+    unsigned slot = nextEffect;
+    while (busy(slot)) {
+        if (++slot == SLOTS) slot = FX1;
+        if (slot == nextEffect) break;
+    }
+    uint32_t ms = start(slot, &english, EFFECT, clip, 0, 0);
+    if (ms) streams[slot].startedEffect = true;
     if (!ms) ms = play(slot, MUSIC, ref);
     if (!ms) ms = play(slot, VOICE, ref);
-    if (ms) nextEffect = slot == FX1 ? FX2 : FX1;
+    if (ms) nextEffect = slot + 1 == SLOTS ? FX1 : slot + 1;
     return ms;
 }
 

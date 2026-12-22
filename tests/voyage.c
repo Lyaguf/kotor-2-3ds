@@ -31,6 +31,7 @@ void huntSquad(const char *trigger,int signal) {
     if (conversation) chooseText("Don't you ever know when to quit?");
     assert(world.unescapable && !conversation);
     if (signal) expectStage("hkfactory",10+10*signal);
+    engageSquad();
     const char *const squad[]={"HK503","HK502","HK501"};
     for (unsigned i=0;i<COUNT(squad);++i) {
         uint32_t droid=byTag(squad[i]);

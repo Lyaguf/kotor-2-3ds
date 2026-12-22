@@ -348,6 +348,8 @@ static void retrieval(void) {
     for (unsigned i=0;i<COUNT(stages);++i) {
         int stage=stages[i];
         missingDroid(false);
+        // IT-31's only release conversation is gated by c_skilrep.
+        if (stage==20) skill(5,0);
         if (stage<=30) world.credits=600;
         if (stage==40) skill(4,20);
         useTag("Kodin");
