@@ -204,7 +204,9 @@ static void run(C3D_RenderTarget *top) {
         C3D_Tex *shading = &scene.textures[scene.batches[scene.header.droidFirst].light];
         if (journeyActive()) {
             journeyDraw(shading,transform);
-            C3D_FrameEnd(0);
+            // Campaign uploads flush their own buffers. Flush the command
+            // list here instead of flushing the entire linear heap again.
+            C3D_FrameEnd(GX_CMDLIST_FLUSH);
             continue;
         }
         if (battleDraw(shading,transform) || storyPanel(transform,down != 0)) {

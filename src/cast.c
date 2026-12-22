@@ -665,7 +665,6 @@ static void drawShots(Point eye) {
             float t=(j==2 || j==3 || j==5) ? span : 0;
             dest[j]=(Vertex){.pos={tip.x+off*side.x-t*d.x,tip.y+off*side.y-t*d.y,tip.z+off*side.z-t*d.z}};
         }
-        GSPGPU_FlushDataCache(dest,6*sizeof(Vertex));
         C3D_BufInfo *buf=C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf,dest,sizeof(Vertex),3,0x210);
@@ -772,7 +771,6 @@ static void drawPiece(const Rig *r, uint16_t override,const WorldObject *o,const
         skinPoint(src,xyz);
         dest[i]=(Vertex){{xyz[0],xyz[1],xyz[2]}, {src->uv[0],src->uv[1]}, {src->light,.5f}};
     }
-    GSPGPU_FlushDataCache(dest,r->mesh->vertices*sizeof(Vertex));
     C3D_BufInfo *buf=C3D_GetBufInfo();
     BufInfo_Init(buf);
     BufInfo_Add(buf,dest,sizeof(Vertex),3,0x210);
@@ -911,5 +909,8 @@ void castDraw(const C3D_Mtx *vp, Point eye, C3D_Tex *shading, int transform,
     drawLayers(transform);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,transform,vp);
     drawShots(eye);
+    // All parts and blaster trails occupy one contiguous stream. Citro3D
+    // submits the queued draws only at frame end.
+    if (bank.used) GSPGPU_FlushDataCache(bank.stream,bank.used*sizeof(Vertex));
 }
 #endif
