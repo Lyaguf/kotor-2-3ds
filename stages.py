@@ -262,7 +262,8 @@ def _geometry(res, model, origin, textures):
 
 
 class Stages:
-    def __init__(self, res, decode):
+    def __init__(self, res, decode, pool):
+        self.pool = pool
         self.res = res
         self.decode = decode
         self.blobs = []
@@ -281,19 +282,18 @@ class Stages:
             raise ValueError(f'{module}: invalid sector room count')
         directory, cells = _floors(res, rooms, _visibility(res, rooms))
         textures = _Materials(res, self.decode)
-        pages, chunks = [], []
-        offset = 0
+        pages = []
         for i, (model, origin) in enumerate(rooms):
             for sky, (bounds, nb, nv, ni, data) in _geometry(res, model, origin, textures):
-                pages.append(pack('<6f6I', *bounds, i, sky, offset, nb, nv, ni))
-                chunks.append(data)
-                offset += len(data)
+                pages.append(pack('<6f6I', *bounds, i, sky, self.pool.add(data), nb, nv, ni))
+        floor = pack('<I', self.pool.add(cells.tobytes()))
         images = textures.finish()
-        size = 40 + len(directory) + cells.nbytes + 48*len(pages) + sum(map(len, images)) + offset
-        if not 0 < len(pages) <= 4096 or size >= 256*1024*1024:
+        refs = self.pool.refs(images)
+        size = 40 + len(directory) + len(floor) + 48*len(pages) + len(refs)
+        if not 0 < len(pages) <= 4096:
             raise ValueError(f'{module}: sector page budget exceeded')
-        header = pack('<4s5I4f', b'SEC1', size, len(rooms), len(cells), len(pages), len(images), *spawn, yaw)
+        header = pack('<4s5I4f', b'SEC2', size, len(rooms), len(cells), len(pages), len(images), *spawn, yaw)
         index = len(self.blobs)
-        self.blobs.append(b''.join([header, directory, cells, *pages, *images, *chunks]))
+        self.blobs.append(b''.join([header, directory, floor, *pages, refs]))
         self.indices[module] = index
         return index

@@ -75,7 +75,7 @@ SD:/3ds/
 
 Open **FBI → Remote Install → Scan QR Code** and scan the image on the [release page](https://github.com/Lyaguf/kotor-2-3ds/releases/latest). Alternatively, copy `Deckwalk.cia` to your SD card and install it with FBI. Launch **Deckwalk** from the HOME Menu.
 
-**Updating?** Back up `SD:/3ds/Deckwalk/` first. Keep the same game and mod versions for existing saves. If a release requires new game data, run the matching converter again.
+**Updating?** Back up `SD:/3ds/Deckwalk/` first. Keep the same game and mod versions for existing saves. The engine still reads the previous `scene.bin`. To save space, install the new engine first, then run the matching converter and replace only `scene.bin`. You don't need to copy the audio or movies again.
 
 ## Controls
 

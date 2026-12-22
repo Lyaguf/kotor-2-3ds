@@ -134,7 +134,12 @@ void worldAttack(uint32_t attacker,uint32_t target) {
         world.combat=true;
         worldRequest((Request){.kind=REQ_COMBAT,.actor=attacker,.target=target});
     }
-    worldEvent(target,WE_ATTACK,attacker);
+    // A lock's OnMeleeAttacked can check GetLastWeaponUsed. Dispatch it
+    // at impact, when the actual striking hand is known, not on approach.
+    if (b->type==W_DOOR && (b->flags&WF_LOCKED) && worldBashable(b)) {
+        // Shipped UTDs can start with CurrentHP three times their HP.
+        if (b->hp>b->maxHP) b->maxHP=b->hp;
+    } else worldEvent(target,WE_ATTACK,attacker);
 }
 
 bool worldMove(uint32_t actor,WorldPos *at,WorldPos to,float distance) {
@@ -224,7 +229,7 @@ void worldBurn(uint32_t id) {
 bool worldBashable(const WorldObject *obj) {
     // A key-required container without a key tag can use OnDamaged to
     // implement a bash-only lock. Never bypass named keys or plot protection.
-    return !(obj->flags&WF_PLOT) && !*obj->key &&
+    return !(obj->flags&(WF_PLOT|WF_MIN_HP)) && !*obj->key &&
         (!(obj->flags&WF_KEY) || (obj->type==W_PLACEABLE && *obj->scripts[WE_DAMAGE]));
 }
 bool worldExplosive(const WorldObject *obj,const WorldObject *it) {
@@ -254,7 +259,7 @@ uint32_t worldBlocking(WorldPos a,WorldPos b) {
         float c=cosf(o->pos.yaw*RAD),s=sinf(o->pos.yaw*RAD);
         float x=a.x-o->pos.x,y=a.y-o->pos.y,dx=b.x-a.x,dy=b.y-a.y;
         float d=x*c+y*s,delta=dx*c+dy*s;
-        if (d*delta>=0 || (fabsf(d+delta)>.33f && d*(d+delta)>0)) continue;
+        if (d*delta>=0 || (fabsf(d+delta)>DOOR_CLEARANCE && d*(d+delta)>0)) continue;
         float t=fminf(1,-d/delta);
         if (fabsf((x+t*dx)*s-(y+t*dy)*c)<1.55f) return i;
     }

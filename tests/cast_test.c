@@ -122,6 +122,12 @@ static void opening(uint32_t type, uint32_t appearance, int animation) {
         o->flags=WF_DEAD|WF_INVENTORY;
         advance(p,o);
         assert(sample(&r,p,o,W_FIRST).clip==opened.clip);
+    } else {
+        o->flags=WF_DEAD|WF_OPEN;
+        advance(p,o);
+        assert(sample(&r,p,o,W_FIRST).clip==opening.clip);
+        world.clock+=10;
+        assert(sample(&r,p,o,W_FIRST).clip==opened.clip);
     }
 }
 
@@ -288,6 +294,7 @@ int main(int argc, char **argv) {
     world=(World){.objects=object,.count=W_FIRST+5,.module="001ebo"};
     walking(reference);
     opening(W_DOOR,71,0);
+    opening(W_DOOR,77,0);
     opening(W_PLACEABLE,39,2);
     staged(136); staged(91); stunts();
     droids();

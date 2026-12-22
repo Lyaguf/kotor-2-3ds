@@ -245,9 +245,29 @@ def _actions(model, style, ranged):
     return f'g{style}r1', f'{family}{style}a1', f'g{style}d1', 'die', 'walk'
 
 
+class _SharedData:
+    """Actors and sectors use offsets into the same first-use-ordered bank."""
+
+    def __init__(self):
+        self.offsets = {}
+        self.size = 0
+
+    def add(self, data):
+        # Bytes keys compare the entire payload even on a hash collision.
+        offset = self.offsets.setdefault(data, self.size)
+        if offset == self.size:
+            self.size += len(data)
+        return offset
+
+    def refs(self, records):
+        offsets = [self.add(record) for record in records]
+        return pack(f'<{len(offsets)}I', *offsets)
+
+
 class Fighters:
     def __init__(self, res, decode):
         self.res, self.decode = res, decode
+        self.pool = _SharedData()
         self.appearances = table(res, 'appearance')
         self.heads = table(res, 'heads')
         self.items = table(res, 'baseitems')
@@ -412,9 +432,9 @@ class Fighters:
         if not (motion.min() >= -32768 and motion.max() <= 32767):
             raise ValueError(f'{rig.ref} exceeds fighter animation range')
         deltas = motion.astype('<i2')
-        chunks = [header, *batches, *vertices, *faces, *textures]
-        for start, count in zip(START, FRAMES[:len(clips)]):
-            chunks.extend((pack('<I', count), deltas[start:start+count]))
+        refs = self.pool.refs(textures)
+        poses = [b''.join((pack('<I', count), deltas[start:start+count]))
+                 for start, count in zip(START, FRAMES[:len(clips)])]
         if len(clips) < len(FRAMES):
-            chunks.append(pack('<I', 0))  # Fixed turret: no locomotion keys.
-        return b''.join(chunks)
+            poses.append(pack('<I', 0))  # Fixed turret: no locomotion keys.
+        return b''.join([header, *batches, *vertices, *faces, refs, self.pool.refs(poses)])

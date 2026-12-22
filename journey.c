@@ -80,18 +80,6 @@ void journeyExit(void) {
 }
 bool journeyActive(void) { return mode!=INACTIVE; }
 
-static bool sight(WorldPos a,WorldPos b) {
-    if (!sector.count) return false;
-    return !worldBlocking(a,b) && navSight(locate(a),locate(b));
-}
-static bool advance(uint32_t id,WorldPos *at,WorldPos to,float distance) {
-    Location here=locate(*at);
-    if (!navPursue(&here,locate(to),0,distance)) return false;
-    WorldPos next={here.pos.x,here.pos.y,here.pos.z,at->yaw};
-    uint32_t door=worldBlocking(*at,next);
-    if (door) { area.actors[id].blocker=door; return false; }
-    *at=next; return true;
-}
 static void music(bool combat) {
     combatMusic=combat;
     if (audioOn()) soundtrackArea(world.module,combat,false);
@@ -183,9 +171,9 @@ static void entered(void) {
     } else if (directorGuns(world.module)) openTurret();
 }
 static void newWorld(void) {
-    worldInit((WorldHooks){.animate=castAnimate,.audio=audio,.visual=visual,.effect=effect,.move=advance,.sight=sight,
+    worldInit((WorldHooks){.animate=castAnimate,.audio=audio,.visual=visual,.effect=effect,.move=navWorldMove,.sight=navWorldSight,
         .kill=skirmishKill,.balance=skirmishBalance,.feat=skirmishFeat,.journalXP=logbookXP},(uint32_t)svcGetSystemTick());
-    cinemaReset(); cinemaSight(sight);
+    cinemaReset(); cinemaSight(navWorldSight);
     camera=(Camera){0};
     mode=ROAM; flash=rumble=0; savePending=false;
 }

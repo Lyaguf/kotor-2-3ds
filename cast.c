@@ -474,7 +474,9 @@ static Sample sample(const Rig *r, Playback *p, const WorldObject *o, uint32_t i
     if (o->type==W_PLACEABLE && (o->flags&WF_DEAD) && (o->flags&WF_INVENTORY)) {
         // A bashed container remains lootable. Its death take hides the mesh.
         action = OPENED;
-    } else if (o->flags & WF_DEAD) {
+    } else if ((o->flags & WF_DEAD) && !(o->type==W_DOOR && (o->flags & WF_OPEN))) {
+        // Some BUSTED takes (including the medical bay) show a jammed,
+        // closed door. A broken lock that opened uses the normal open pose.
         action = o->type==W_DOOR ? BUSTED : 26;
         transition = DIE;
     } else if (o->type==W_DOOR || o->type==W_PLACEABLE) {

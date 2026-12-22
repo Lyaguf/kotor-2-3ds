@@ -1,7 +1,9 @@
 """Compile module-scoped campaign resources for the native event runtime."""
 from collections import Counter
+from io import BytesIO
 from struct import pack, unpack_from
 import re
+from zlib import crc32
 
 from module import table
 
@@ -343,6 +345,34 @@ def _link_scenes(directory):
     link(NCS, '601dan', '601dan', 'a_stock_geedadan', 'a_stock_geeda')
 
 
+class _Payloads:
+    """Intern converted records in the output stream, not in memory."""
+    def __init__(self, out):
+        self.out = out
+        self.offsets = {}
+
+    def put(self, kind, data):
+        out = self.out
+        end = out.tell()
+        key = kind, len(data), crc32(data)
+        candidates = self.offsets.get(key, ())
+        for start in candidates:
+            out.seek(start)
+            same = out.read(len(data)) == data
+            out.seek(end)
+            if same:
+                return start
+        out.write(data)
+        self.offsets[key] = (*candidates, end)
+        return end
+
+
+def _encode(writer, *args):
+    out = BytesIO()
+    writer(out, *args)
+    return out.getvalue()
+
+
 def write_plot(out, res, decode, localized, *, games=True):
     from objects import write_objects, write_template
     from talks import write_talk
@@ -351,13 +381,17 @@ def write_plot(out, res, decode, localized, *, games=True):
     base = out.tell()
     out.write(bytes(16))
 
+    def record(kind, module, name, start, size):
+        key = kind, module.lower(), name.lower()
+        if key in directory or len(module) >= 12 or len(name) >= 32 or size <= 0:
+            raise ValueError(f'Invalid story record: {key}')
+        directory[key] = start-base, size
+
     def save(kind, module, name, writer, *args):
+        # Singleton tables and large game banks stream directly into the scene.
         start = out.tell()
         writer(out, *args)
-        key = kind, module.lower(), name.lower()
-        if key in directory or len(module) >= 12 or len(name) >= 32 or out.tell() <= start:
-            raise ValueError(f'Invalid story record: {key}')
-        directory[key] = start-base, out.tell()-start
+        record(kind, module, name, start, out.tell()-start)
 
     for _, sig in declarations.values():
         out.write(pack('<20s', sig.encode('ascii')))
@@ -370,20 +404,26 @@ def write_plot(out, res, decode, localized, *, games=True):
     save(1, '', 'creation', write_creation, res)
     save(1, '', 'effects', write_effects, res)
     save(1, '', 'members', lambda f: f.write(rules(res)))
+    # Compile each effective resource in its own module first. Even identical
+    # source GFFs can resolve different tables or register localized strings.
+    payloads = _Payloads(out)
     for m in res.modules:
         res.select(m)
-        save(2, m, 'objects', write_objects, res, localized)
+        data = _encode(write_objects, res, localized)
+        record(2, m, 'objects', payloads.put(2, data), len(data))
     res.select('001ebo')
     for m, ref, kind, data in res.effective((*TEMPLATES, NCS, DLG)):
         try:
             if kind == NCS:
-                save(kind, m, ref, lambda f: f.write(script(data, declarations)))
+                data = script(data, declarations)
             elif kind == DLG:
-                save(kind, m, ref, write_talk, res, data, localized)
+                data = _encode(write_talk, res, data, localized)
             else:
-                save(kind, m, ref, write_template, res, localized, ref, kind, data)
+                data = _encode(write_template, res, localized, ref, kind, data)
+            record(kind, m, ref, payloads.put(kind, data), len(data))
         except Exception as exc:
             raise ValueError(f'{m or "shared"}/{ref} ({kind}): {exc}') from exc
+    del payloads
     if games:
         from pazaak import write_pazaak
         from turret import write_turret

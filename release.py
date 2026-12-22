@@ -5,7 +5,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import os
 import shutil
 
-VERSION = (1, 0, 9)
+VERSION = (1, 0, 10)
 IMAGE = 'devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5'
 tag = 'v' + '.'.join(map(str, VERSION))
 if os.getenv('GITHUB_REF_TYPE') == 'tag' and os.getenv('GITHUB_REF_NAME') != tag:

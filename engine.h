@@ -7,6 +7,7 @@
 #include <strings.h>
 
 #define RAD (3.14159265359f/180.0f)
+#define DOOR_CLEARANCE .33f
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define COPY(dest,src) worldCopy(dest,sizeof(dest),src)
 static inline void worldCopy(char *dest,size_t bytes,const char *src) {
@@ -95,6 +96,8 @@ void worldBegin(uint32_t actor,uint32_t target,const char *ref,int mode);
 void worldWalk(uint32_t actor,WorldPos dest,float distance);
 void worldCrossings(uint32_t actor,WorldPos before);
 uint32_t worldBlocking(WorldPos a,WorldPos b);
+bool navWorldSight(WorldPos a,WorldPos b);
+bool navWorldMove(uint32_t id,WorldPos *at,WorldPos to,float distance);
 uint32_t worldTarget(uint32_t selected,bool next);
 void worldDoorState(uint32_t id,bool opened,uint32_t source);
 void worldLoadInventory(uint32_t owner,const WorldItem *items,uint32_t n);

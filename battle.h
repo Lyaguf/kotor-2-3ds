@@ -2,7 +2,7 @@
 #include "scene.h"
 #include <stdio.h>
 
-bool battleLoad(FILE *file);
+bool battleLoad(FILE *file, bool shared);
 void battleExit(void);
 void battleEnterArea(const char *module);
 u32 battleSector(const char *module);

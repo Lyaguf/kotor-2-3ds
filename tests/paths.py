@@ -12,6 +12,16 @@ SOURCES = 'plot creation world area commands progression engine ncs talks effect
 CHAPTERS = ('tutorial', 'telos', 'dxun', 'council', 'boarding', 'finale')
 
 
+def prepare_walkmeshes(resources, archive):
+    from stages import _floors, _layout, _visibility
+
+    for module in ('001ebo', '101per'):
+        resources.select(module)
+        rooms = _layout(resources)
+        _, cells = _floors(resources, rooms, _visibility(resources, rooms))
+        cells.tofile(archive.with_suffix(f'.{module}.nav'))
+
+
 def prepare(game, mod, folder, variant):
     from test_campaign import Resources, decode, dialog_text, story_archive
     from pazaak import write_pazaak
@@ -28,6 +38,7 @@ def prepare(game, mod, folder, variant):
                            ('.swoop', write_swoop), ('.turret', write_turret)):
         with archive.with_suffix(suffix).open('wb') as out:
             writer(out, resources, decode, dialog_text)
+    prepare_walkmeshes(resources, archive)
 
 
 def run(case, cc, folder, version, trace):
@@ -36,7 +47,9 @@ def run(case, cc, folder, version, trace):
         compiler.append(f'-Dcases={case}Cases')
     path = HERE / 'tests' / f'quests_{case}.c'
     runner = folder / (path.stem + ('.exe' if sys.platform == 'win32' else ''))
-    sources = SOURCES + (['skirmish', 'sheets'] if case in ('tutorial', 'campaign') else [])
+    sources = SOURCES + (['skirmish', 'sheets'] if case in ('tutorial', 'campaign', 'bash') else [])
+    if case == 'bash':
+        sources.append('nav')
     if case in ('peragus', 'telos', 'campaign'):
         sources.append('tests/peragus')
     if case in ('den', 'telos', 'dxun', 'campaign'):

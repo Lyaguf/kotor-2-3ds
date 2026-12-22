@@ -56,7 +56,7 @@ static bool readAbilities(FILE *file, Ability *list, int count, u32 images) {
     return true;
 }
 
-bool battleLoad(FILE *file) {
+bool battleLoad(FILE *file, bool shared) {
     struct { u32 areas, images, models, stages; } h;
     if (!fread(&h,sizeof(h),1,file) || h.areas > MAX_AREAS || !h.images || h.images > MAX_PORTRAITS ||
         !fread(icons,sizeof(icons),1,file)) return false;
@@ -93,7 +93,7 @@ bool battleLoad(FILE *file) {
                 !isfinite(p->pos.x) || !isfinite(p->pos.y) || !isfinite(p->pos.z)) return false;
         }
     }
-    return actorsIndex(file,h.models,h.stages,crew[CREW_EXILE][LOADOUT_DEFAULT].model);
+    return actorsIndex(file,h.models,h.stages,crew[CREW_EXILE][LOADOUT_DEFAULT].model,shared);
 }
 
 u32 battleSector(const char *module) {

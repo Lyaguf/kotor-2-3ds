@@ -12,6 +12,10 @@
 enum { BODY=1, RIGHT=4, LEFT=5, CREATURE_LEFT=14, CREATURE_RIGHT=15, BITE=16, SLOTS=18,
        QUEUE=4, BASIC, POWER, RAPID, PRECISE, BREAKER, SPELL, ITEM_USE };
 #define ROUND_TIME 3.0f
+// A lock gets one complete swing, not a creature's multi-attack round.
+#define BASH_TIME 1.5f
+#define BASH_REACH 1.25f
+enum { DOOR_CUTTING=64 };
 #define REACH 1.85f
 
 typedef struct { uint8_t count, sides; } Dice;
@@ -81,6 +85,17 @@ static bool validTarget(uint32_t id) {
 static bool visible(uint32_t a,uint32_t b) {
     return !hooks.sight || hooks.sight(position(a),position(b));
 }
+// The centre of a closed door is behind its own collision boundary. Approach
+// the face on our side; the walkmesh and all other doors still block sight.
+static WorldPos approach(WorldPos from,const WorldObject *obj) {
+    WorldPos p=obj->pos;
+    if (obj->type==W_DOOR) {
+        float c=cosf(p.yaw*RAD),s=sinf(p.yaw*RAD);
+        float side=copysignf(DOOR_CLEARANCE+.05f,(from.x-p.x)*c+(from.y-p.y)*s);
+        p.x+=side*c; p.y+=side*s;
+    }
+    return p;
+}
 static bool bit(const uint32_t *bits,int i) { return (bits[i/32]>>(i%32))&1; }
 static const Scale *scaling(const WorldObject *o) {
     return &rules.scale[o->combat.balance<COUNT(rules.scale) ? o->combat.balance : 0];
@@ -109,7 +124,7 @@ typedef struct {
     float elapsed, blocked, reach;
     uint16_t automatic, requested, opponent;
     uint8_t swings, index, phase;
-    bool active, offhand, ranged, scripted, queued, repeat, hostile;
+    bool active, offhand, ranged, scripted, queued, repeat, hostile, bash;
 } Track;
 static Track tracks[W_LIMIT];
 static struct {
@@ -420,10 +435,15 @@ static void strike(uint32_t id,Track *t) {
     ActorState *state=&area.actors[id];
     world.lastWeapon=hand ? (uint32_t)(hand-world.objects) : W_INVALID;
     world.lastAttacker=id;
+    WorldObject *victim=world.objects+target;
+    if (t->bash && victim->type==W_DOOR) {
+        worldEvent(target,WE_ATTACK,id);
+        if (!world.combat || !alive(id) || state->attack!=target || !validTarget(target) || !(victim->flags&WF_LOCKED)) return;
+    }
     int attack=accuracy(&a,&b,hand,t->order,off),die=roll(20),lost=0;
     int defense=b.ac+bonus(&b,b.main,4,world.objects[id].race)+bonus(&b,b.main,2,alignment(world.objects+id));
     if (w->damage) defense+=bonus(&b,b.main,3,__builtin_ctz(w->damage));
-    bool certain=effectsHas(id,FX_ASSURED_HIT);
+    bool certain=t->bash || effectsHas(id,FX_ASSURED_HIT);
     int miss=effectsModifier(id,FX_MISS,-1,target)+effectsModifier(target,FX_CONCEAL,-1,id);
     bool hit=certain || (hits(die,attack,defense) && (miss<=0 || roll(100)>miss));
     int deflect=0;
@@ -704,7 +724,7 @@ static void updateTargets(void) {
             float closest=32;
             for (unsigned j=0;j<fight.targets;j++) {
                 uint32_t enemy=fight.enemies[j];
-                if (!hostile(id,enemy) || (id!=pc && world.members.partyAI==1 && area.actors[enemy].attack!=id)) continue;
+                if (!alive(enemy) || !hostile(id,enemy) || (id!=pc && world.members.partyAI==1 && area.actors[enemy].attack!=id)) continue;
                 float d=worldDistance(position(id),position(enemy));
                 if (d<closest && visible(id,enemy)) { closest=d; best=enemy; }
             }
@@ -794,7 +814,9 @@ static bool prepare(uint32_t id,Track *t) {
     Gear g=equipped(id,attack);
     Order o=queued ? p->q[0] : choose(id,attack,&g);
     t->ranged=ranged(g.main);
-    t->reach=t->ranged ? weapon(g.main)->range : REACH;
+    const WorldObject *victim=world.objects+o.target;
+    t->bash=o.move<SPELL && victim->type!=W_CREATURE && (victim->flags&WF_LOCKED);
+    t->reach=t->ranged ? weapon(g.main)->range : t->bash ? BASH_REACH : REACH;
     if (o.move>=SPELL) {
         const EffectSpell *s=effectsSpell(o.spell);
         t->reach=fmaxf(REACH,s->range);
@@ -825,10 +847,11 @@ static void startRound(uint32_t id,Track *t) {
     if (p && p->count && t->queued) removeOrder(p,0);
     t->queued=false;
     t->requested=0;
-    t->offhand=o.move<SPELL && g.off;
+    t->offhand=o.move<SPELL && g.off && (!t->bash || (bit(g.off->member.properties,DOOR_CUTTING) &&
+        !bit(g.main->member.properties,DOOR_CUTTING)));
     t->swings=1;
     t->index=0;
-    if (o.move<SPELL) {
+    if (o.move<SPELL && !t->bash) {
         int extra=effectsModifier(id,FX_ATTACKS,-1,o.target);
         t->swings=clamp(1+t->offhand+(o.move==RAPID)+(g.form==264)+extra,1,5);
     }
@@ -856,29 +879,32 @@ static void advance(uint32_t id,float dt) {
     if (!world.combat || effectsDebilitated(id)) return;
     if (!t->order.move && !prepare(id,t)) return;
     uint32_t target=t->order.target;
-    if (!validTarget(target)) {
+    if (!validTarget(target) || (t->bash && !(world.objects[target].flags&WF_LOCKED))) {
+        if (state->attack==target) state->attack=0;
         if (t->swings) worldEvent(id,WE_END_ROUND,target);
         t->order=(Order){0}; t->swings=0; fight.scan=0; return;
     }
     WorldObject *actor=world.objects+id;
-    WorldPos dest=position(target);
-    float d=worldDistance(actor->pos,dest);
-    if (id!=target && !state->orientLocked) actor->pos.yaw=bearing(actor->pos,dest);
+    const WorldObject *victim=world.objects+target;
+    float d=worldDistance(actor->pos,victim->pos);
+    if (id!=target && !state->orientLocked) actor->pos.yaw=bearing(actor->pos,victim->pos);
     if (!t->swings) {
-        if (id!=target && (d>t->reach || !visible(id,target))) {
+        WorldPos dest=approach(actor->pos,victim);
+        if (id!=target && (d>t->reach || (hooks.sight && !hooks.sight(actor->pos,dest)))) {
             float speed=4.5f*fmaxf(0,1+effectsModifier(id,FX_MOVEMENT,-1,target)*.01f);
             WorldPos old=actor->pos;
             if (speed>0 && !effectsHas(id,FX_ENTANGLE)) worldWalk(id,dest,fminf(speed*dt,d));
             if (worldDistance(old,actor->pos)<.001f) t->blocked+=dt;
             else t->blocked=0;
-            if (t->blocked>3 && t->automatic && !effectsHas(id,FX_ENTANGLE)) {
+            if (t->blocked>3 && (t->automatic || t->bash) && !effectsHas(id,FX_ENTANGLE)) {
                 state->attack=t->automatic=0;
+                if (t->queued) removeOrder(plan(id),0);
                 t->order=(Order){0};
             }
             return;
         }
         if (t->order.move<SPELL && !state->fake) {
-            if (t->repeat) {
+            if (t->repeat && !(t->bash && victim->type==W_DOOR)) {
                 world.lastAttacker=id;
                 worldEvent(target,WE_ATTACK,id);
                 if (!world.combat || !alive(id) || !validTarget(target) || state->attack!=target) return;
@@ -888,7 +914,7 @@ static void advance(uint32_t id,float dt) {
         startRound(id,t);
     }
     t->elapsed+=dt;
-    float period=ROUND_TIME/t->swings;
+    float period=(t->bash ? BASH_TIME : ROUND_TIME)/t->swings;
     float time=t->elapsed-period*t->index;
     float contact=fminf(.70f,period*.75f);
     if (!t->phase) {
@@ -909,7 +935,7 @@ static void advance(uint32_t id,float dt) {
     }
     if (t->phase==2 && time>=contact) {
         t->phase=3;
-        if (d<=t->reach+.25f && visible(id,target)) strike(id,t);
+        if (d<=t->reach+.25f && (!hooks.sight || hooks.sight(actor->pos,approach(actor->pos,victim)))) strike(id,t);
     }
     if (time<period) return;
     if (++t->index<t->swings) { t->phase=0; return; }
@@ -1237,7 +1263,7 @@ void skirmishBottom(void) {
             uiLabel(x+31,114,12,label,DIM);
         }
     }
-    bar(14,137,292,t->swings ? (int)(t->elapsed*100) : 0,300,GOLD);
+    bar(14,137,292,t->swings ? (int)(t->elapsed*100) : 0,(int)((t->bash ? BASH_TIME : ROUND_TIME)*100),GOLD);
     const char *actions[]={"A Attack","X Power",gun ? "Y Rapid" : "Y Flurry",gun ? "ZL Sniper" : "ZL Critical"};
     for (int i=0;i<4;i++) {
         int x=14+73*i,move=BASIC+i;

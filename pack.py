@@ -293,8 +293,8 @@ def main():
     droid_first = len(scene.batches)
     scene.add(geometry(res, 'p_t3m4', np.zeros(3)), dynamic_base)
     temporary = out.with_suffix('.tmp')
-    with temporary.open('wb') as f:
-        f.write(pack('<4s11I3f', b'EB12', len(rooms), len(scene.batches), floor_base,
+    with temporary.open('w+b') as f:
+        f.write(pack('<4s11I3f', b'EB13', len(rooms), len(scene.batches), floor_base,
                      scene.nverts, scene.nindices, len(scene.textures), len(portals),
                      len(walls), len(doors), dynamic_base, droid_first, *spawn))
         write_ui(f, res, decode, tiled)

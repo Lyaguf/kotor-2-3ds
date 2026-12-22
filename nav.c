@@ -1,4 +1,5 @@
-#include "sector.h"
+#include "nav.h"
+#include "engine.h"
 #include <float.h>
 #include <math.h>
 #include <stdlib.h>
@@ -347,4 +348,19 @@ bool navPursue(Location *at, Location goal, float stop, float step) {
         step -= distance;
     }
     return at->pos.x != start.x || at->pos.y != start.y;
+}
+
+static Location locate(WorldPos p) { return navLocate((Point){p.x,p.y,p.z}); }
+
+bool navWorldSight(WorldPos a,WorldPos b) {
+    return sector.count && !worldBlocking(a,b) && navSight(locate(a),locate(b));
+}
+
+bool navWorldMove(uint32_t id,WorldPos *at,WorldPos to,float distance) {
+    Location here=locate(*at);
+    if (!navPursue(&here,locate(to),0,distance)) return false;
+    WorldPos next={here.pos.x,here.pos.y,here.pos.z,at->yaw};
+    uint32_t door=worldBlocking(*at,next);
+    if (door) { area.actors[id].blocker=door; return false; }
+    *at=next; return true;
 }

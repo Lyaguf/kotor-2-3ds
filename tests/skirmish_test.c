@@ -98,10 +98,13 @@ static void scriptedParty(void) {
 static void bash(void) {
     reset();
     uint32_t door=world.count++;
-    world.objects[door]=(WorldObject){.type=W_DOOR,.flags=WF_LOCKED,.hp=4,.maxHP=4,.pos={1,0,0,0}};
-    world.objects[worldPC()].stats[0]=50;
+    world.objects[door]=(WorldObject){.type=W_DOOR,.flags=WF_LOCKED,.hp=14,.maxHP=14,.pos={1,0,0,0}};
+    world.objects[worldPC()].stats[0]=10;
     start(worldPC(),door);
-    step(150);
+    step(20);
+    assert(world.objects[door].hp<14 && (world.objects[door].flags&WF_LOCKED));
+    assert(world.lastWeapon==W_INVALID && !skirmishPaused());
+    step(450);
     assert(world.objects[door].flags&WF_OPEN);
     assert(!(world.objects[door].flags&WF_LOCKED) && !world.combat);
     assert(!area.actors[worldPC()].action);

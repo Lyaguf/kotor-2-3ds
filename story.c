@@ -88,7 +88,8 @@ bool storyLoad(FILE *file, Scene *scene) {
         if (!audio || fread(audio, sizeof(s16), data.samples, file) != data.samples) return false;
     }
     if (!journalLoad(file) || !medicalLoad(file, scene) || !campaignLoad(file) ||
-        !partyLoad(file) || !battleLoad(file) || !journeyLoad(file) || !languageLoad(file)) return false;
+        !partyLoad(file) || !battleLoad(file, !memcmp(scene->header.magic, "EB13", 4)) ||
+        !journeyLoad(file) || !languageLoad(file)) return false;
     scene->lockedDoors = medicalLocks();
     sound = audio && R_SUCCEEDED(ndspInit());
     if (sound) {
