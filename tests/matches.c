@@ -78,7 +78,7 @@ void playMatch(const Request *req,uint32_t seed,bool win) {
     int credits=world.credits;
     assert(pazaakStart(req->a,req->b,req->c,credits,&deck,opponent ? opponent->name : NULL,seed));
     PazaakResult result=board();
-    printf("Pazaak %s deck %d seed %u: %d-%d, wager %d\n",g.opponent,req->a,seed,
+    printf("Pazaak %s deck %d seed %u: %d-%d, wager %d\n",g.opponent,req->a,(unsigned)seed,
            g.won[HUMAN],g.won[CPU],result.wager);
     int wager=req->c ? 0 : req->b<credits ? req->b : credits;
     assert(result.result==win && result.wager==wager && result.creditDelta==(win ? wager : -wager));

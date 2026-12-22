@@ -1,4 +1,5 @@
 #include "peragus.h"
+#include "sheets.h"
 #include "telos_course.h"
 #include "turret_battle.h"
 
@@ -86,11 +87,55 @@ static void administration(Route route) {
     expectStage("RescuePC",10);
 }
 
+static void takeSupplies(const char *ref) {
+    // Identical tags occur on other containers and in the Exile's inventory.
+    for (uint32_t i=W_FIRST;i<world.count;++i) {
+        WorldObject *it=worldGet(i);
+        if (!it || it->type!=W_ITEM || strcasecmp(it->ref,ref)) continue;
+        uint32_t id=it->owner;
+        WorldObject *box=worldGet(id);
+        if (!box || box->type!=W_PLACEABLE) continue;
+        worldGet(worldPC())->pos=position(id);
+        worldUse(id);
+        Request r;
+        assert(worldPoll(&r) && r.actor==id);
+        if (r.kind==REQ_UNLOCK) {
+            sheetsRequest(r);
+            assert(sheetsInput(1,(touchPosition){0})); // A: Security
+            assert(worldPoll(&r) && r.actor==id);
+        }
+        assert(r.kind==REQ_CONTAINER);
+        sheetsRequest(r);
+        assert(sheetsInput(1024,(touchPosition){0})); // X: Take All
+        settle();
+        return;
+    }
+    fprintf(stderr,"No container holding %s in %s\n",ref,world.module);
+    abort();
+}
+
 static void emergencyHatch(void) {
     stepAt("EbonHawkCam");
     expectStage("RecoverEbonHawk",15);
-    supplies("g_i_parts01",1);
-    supplies("g_i_progspike01",1);
+    uint32_t size;
+    FILE *sheet=fixture(".sheets",&size);
+    assert(sheetsLoad(sheet,size));
+    useTag("Door_to_103PER2"); waitFrames(80); arrive("103per");
+    takeSupplies("g_i_parts01");
+    takeSupplies("g_i_trapkit015");
+    useTag("DOOR_103PER2"); waitFrames(80); arrive("106per");
+    WorldObject *mine=worldGet(byTag("G_I_TRAPKIT015"));
+    assert(mine->owner==worldPC() && mine->stack==3);
+    assert(!worldExplosive(worldGet(byTag("TrafficWestDoor")),mine));
+    useTag("BlastDoor");
+    assert(interaction.kind==REQ_UNLOCK && interaction.actor==byTag("BlastDoor"));
+    sheetsRequest(interaction);
+    assert(sheetsInput(1,(touchPosition){0})); // A: Blast with the recovered sonic mine
+    settle();
+    opened("BlastDoor");
+    assert(mine->stack==2 && !(worldGet(byTag("BlastDoor"))->flags&WF_LOCKED));
+    takeSupplies("g_i_progspike01");
+    sheetsExit(); fclose(sheet);
     useTag("HangarTer"); chooseText("Replace the missing parts");
     chooseText("emergency control"); chooseText("Run diagnostic");
     expectStage("RescuePC",20);

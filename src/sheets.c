@@ -629,8 +629,11 @@ static bool listed(uint32_t id,const WorldObject *it) {
     }
     case INSTALL:
         return loose(it) && fits(itemCard(worldGet(menu.base)),itemCard(it),menu.socket);
-    case UNLOCK:
-        return loose(it) && (it->baseItem==59 || worldExplosive(worldGet(menu.cmd.actor),it));
+    case UNLOCK: {
+        const WorldObject *obj=worldGet(menu.cmd.actor);
+        if (it->baseItem==59) return obj && !(obj->flags&WF_KEY) && loose(it);
+        return worldExplosive(obj,it);
+    }
     default:return false;
     }
 }
@@ -699,9 +702,13 @@ static void rebuild(void) {
         break;
     default:
         if (menu.page==UNLOCK) {
-            add(0);add(1);
-            if (worldGet(menu.cmd.actor) && world.objects[menu.cmd.actor].type==W_TRIGGER) break;
-            add(2);
+            const WorldObject *obj=worldGet(menu.cmd.actor);
+            if (!obj) break;
+            if (obj->type==W_TRIGGER) { add(0);add(1);break; }
+            // Keyless, unbashable key locks only reach this sheet with a mine.
+            if (!(obj->flags&WF_KEY) || *obj->key || worldBashable(obj)) {
+                add(0);add(1);add(2);
+            }
         }
         if (menu.page==FIT || (menu.page==INSTALL && installed(worldGet(menu.base),menu.socket) &&
             socketType(itemCard(worldGet(menu.base)),menu.socket)!=COLOR)) add(0);
@@ -1495,15 +1502,16 @@ static void lockPanel(int n) {
         description(n ? "Recover the mine for reuse." : "Disable the mine without recovering it.",111,6);
         return;
     }
-    snprintf(line,sizeof(line),"%s %d     %s %ld",languageText("Security"),membersSkill(menu.actor,6),languageText("Difficulty"),(long)obj->dc);
+    bool blast=n>=W_FIRST && worldExplosive(obj,worldGet(n));
+    if (blast) snprintf(line,sizeof(line),"%s %d",languageText("Demolitions"),membersSkill(menu.actor,1));
+    else snprintf(line,sizeof(line),"%s %d     %s %ld",languageText("Security"),membersSkill(menu.actor,6),languageText("Difficulty"),(long)obj->dc);
     uiLabel(56,60,326,line,MINT);
     uiRect(16,84,367,1,0x23ed);
     const Card *spike=rowCard(n);
     const char *message=n==0 ? "Attempt to pick the lock using Security." :
         n==1 ? "Attack the lock with the party leader's equipped weapon." :
         n==2 ? "Use a matching key from party inventory." : spike ? text(spike->description) : "";
-    if (n>=W_FIRST && worldExplosive(obj,worldGet(n)))
-        message="Use this mine to blast the lock open.";
+    if (blast) message="Use this mine to blast the lock open.";
     else if (obj->flags&WF_KEY) uiLabel(16,91,366,"Security cannot pick this lock.",GOLD);
     description(message,111,6);
 }

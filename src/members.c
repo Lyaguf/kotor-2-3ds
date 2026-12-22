@@ -812,7 +812,12 @@ bool membersAction(uint32_t self, uint16_t id, const NcsValue *a, uint8_t argc, 
     case 282: OBJ(event.to ? event.item : W_INVALID);
     case 283: OBJ(event.to && event.from ? event.from : W_INVALID);
     case 285: INT(membersFeat(O(1),I(0)));
-    case 286: o=creature(O(1)); INT(o && (unsigned)I(0)<8 && o->skills[I(0)]>0);
+    case 286: // GetHasSkill checks usability, not ranks purchased at level-up.
+        o=creature(O(1)); n=I(0);
+        if (!o || (unsigned)n>=8) INT(0);
+        // skills.2da excludes droids from Stealth, Persuade and Treat Injury.
+        if (o->race==5 && (n==2 || n==4 || n==7)) INT(0);
+        INT(rules.untrained[n] || o->skills[n]>0);
     case 292: OBJ(event.from ? event.item : W_INVALID);
     case 293: OBJ(event.from ? event.from : W_INVALID);
     case 311: it=item(O(0)); INT(it ? it->cost : 0);

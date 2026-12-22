@@ -21,6 +21,7 @@ void settle(void); // advance through cinematic/automatic nodes, stop at choices
 void waitFrames(unsigned frames); // advance timers and accept automatic transitions
 void useTag(const char *tag); // approach and invoke actual interaction
 void stepAt(const char *tag); // visit the object's position or trigger center
+void engageSquad(void); // approach HK-50s through the actual door before combat
 void crossTo(const char *next); // use a linked exit in the current area
 void choose(int index); // zero-based visible reply, then settle
 void chooseText(const char *fragment); // case insensitive visible reply
