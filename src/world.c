@@ -372,7 +372,18 @@ bool worldEvent(uint32_t id,enum WorldEvent event,uint32_t source) {
         if (attacker && attacker->type==W_CREATURE && id!=source) area.actors[id].lastHostile=source;
     }
     if (o && event==WE_SPAWN && !world.loading && hooks.balance) hooks.balance(id);
-    if (o && event==WE_DIE && hooks.kill) hooks.kill(source,id);
+    if (o && event==WE_TRAP && (o->flags&WF_TRAP)) {
+        int effect=worldMineEffect(o->trap);
+        if (effect) worldVisual(id,o->pos,effect,0);
+    }
+    if (o && event==WE_DIE) {
+        if (o->type==W_CREATURE && o->race==5 && !membersInParty(id) && !(o->flags&WF_HIDDEN)) {
+            WorldPos center=o->pos;
+            center.z+=.65f;
+            worldVisual(id,center,o->size>3 ? 4034 : 4035,0);
+        }
+        if (hooks.kill) hooks.kill(source,id);
+    }
     if (!o || !o->scripts[event][0]) return false;
     uint32_t from=world.source, to=world.target;
     bool previous=cinematicDeath;

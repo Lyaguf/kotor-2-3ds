@@ -289,6 +289,28 @@ static void forceCage(void) {
         assert(frame && field==4 && glow==4);
     }
 }
+static void forceField(unsigned appearance) {
+    WorldObject *o=object+W_FIRST;
+    *o=(WorldObject){.type=W_DOOR,.appearance=appearance};
+    Rig rig=model(state(W_FIRST,o));
+    for (unsigned i=0;i<rig.mesh->parts;i++) {
+        const Part *part=rig.parts+i;
+        uint16_t image=part->texture;
+        assert(image && additivePart(o,part,image));
+        ImageEntry *t=bank.images+image-1;
+        unsigned frames=t->additive;
+        assert(frames==4 || frames==16);
+        float fps=frames==4 ? 16 : 12;
+        assert(fieldFrame(image,1.1f/fps)==image+1);
+        assert(fieldFrame(image,(frames+.1f)/fps)==image);
+        assert(t->offset!=t[1].offset);
+        t->additive=0; // Installed bank without TXI or additional frames.
+        assert(additivePart(o,part,image) && fieldFrame(image,.5f)==image);
+        WorldObject door={.type=W_DOOR,.appearance=64};
+        assert(!additivePart(&door,part,image));
+        t->additive=frames;
+    }
+}
 static void residency(void) {
     for (uint32_t i=1; i<=bank.h.meshes; ++i) {
         ++bank.frame;
@@ -329,6 +351,7 @@ int main(int argc, char **argv) {
     staged(136); staged(91); stunts();
     droids();
     forceCage();
+    forceField(74); forceField(88);
     residency();
     printf("CAST: %u rigs, %u costumes, %u textures, %u bytes\n",bank.h.meshes,bank.h.suits,bank.h.images,bytes);
     castClose();

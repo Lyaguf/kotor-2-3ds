@@ -1,6 +1,9 @@
 #include "cast.h"
 #include "world.h"
 #include "members.h"
+#ifdef __3DS__
+#include "ordnance.h"
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +150,7 @@ bool castOpen(FILE *borrowed, uint32_t bytes) {
         const ImageEntry *t = bank.images+i;
         if (t->width<8 || t->height<8 || t->width>128 || t->height>128 ||
             (t->width & (t->width-1)) || (t->height & (t->height-1)) || t->alpha>1 ||
+            (t->additive>1 && ((t->additive!=4 && t->additive!=16) || t->additive>h->images-i)) ||
             !extent(t->offset,t->width*t->height*2)) goto fail;
     }
     bank.play = calloc(W_LIMIT, sizeof(Playback));
@@ -627,8 +631,17 @@ static inline void skinPoint(const Skin *v, float out[3]) {
     }
 }
 
+static bool peragusField(const WorldObject *o) {
+    // DOR_PER04 and DOR_PER06 consist entirely of PER_Dr03A/B planes.
+    return o->type==W_DOOR && (o->appearance==74 || o->appearance==88);
+}
+static uint16_t fieldFrame(uint16_t image,float clock) {
+    unsigned frames=bank.images[image-1].additive;
+    if (frames<2) return image;
+    return image+(unsigned)(clock*(frames==16 ? 12 : 16))%frames;
+}
 static bool additivePart(const WorldObject *o,const Part *p,uint16_t textureId) {
-    if (textureId && bank.images[textureId-1].additive) return true;
+    if (peragusField(o) || (textureId && bank.images[textureId-1].additive)) return true;
     // Older CST1 banks omitted TXI blending. Both PLC_FrcDist layers are
     // additive; the metal frame of the second force-cage rig stays opaque.
     return o->type==W_PLACEABLE && (o->appearance==151 || (o->appearance==173 && p->node>=11));
@@ -765,11 +778,18 @@ static void drawPiece(const Rig *r, uint16_t override,const WorldObject *o,const
     if (!r->mesh->vertices) return;
     Vertex *dest=bank.stream+bank.used;
     bank.used+=r->mesh->vertices;
+    bool field=peragusField(o);
+    // Installed single-frame banks can still scroll and pulse the field.
+    float scroll=0;
+    if (field && r->mesh->parts && r->parts->texture && bank.images[r->parts->texture-1].additive<2) {
+        scroll=world.clock*.29f;
+        scroll-=floorf(scroll);
+    }
     for (uint32_t i=0; i<r->mesh->vertices; ++i) {
         const Skin *src=r->skin+i;
         float xyz[3];
         skinPoint(src,xyz);
-        dest[i]=(Vertex){{xyz[0],xyz[1],xyz[2]}, {src->uv[0],src->uv[1]}, {src->light,.5f}};
+        dest[i]=(Vertex){{xyz[0],xyz[1],xyz[2]}, {src->uv[0],src->uv[1]+scroll}, {src->light,.5f}};
     }
     C3D_BufInfo *buf=C3D_GetBufInfo();
     BufInfo_Init(buf);
@@ -784,6 +804,11 @@ static void drawPiece(const Rig *r, uint16_t override,const WorldObject *o,const
         while (i+1<r->mesh->parts && (override || r->parts[i+1].texture==p->texture) &&
                bank.alpha[r->parts[i+1].node]==alpha && additivePart(o,r->parts+i+1,image)==additive)
             count+=r->parts[++i].count;
+        if (field && image) {
+            image=fieldFrame(image,world.clock);
+            // The barrier stacks three overlapping planes in both directions.
+            alpha*=.42f+.055f*sinf(world.clock*5);
+        }
         C3D_Tex *tex=texture(image);
         if (!tex) continue;
         if (additive || alpha<.999f) {
@@ -799,7 +824,14 @@ static void drawPiece(const Rig *r, uint16_t override,const WorldObject *o,const
 
 typedef struct { uint32_t id; float score; } Choice;
 
-static int choose(Choice *selected, const C3D_Mtx *vp, Point eye, const uint32_t *exclude, int count) {
+static bool inView(const C3D_FVec plane[4],const WorldPos *pos,float radius) {
+    for (int j=0;j<4;++j) {
+        C3D_FVec p=plane[j];
+        if (p.x*pos->x+p.y*pos->y+p.z*pos->z+p.w < -radius) return false;
+    }
+    return true;
+}
+static int choose(Choice *selected, MineView *view, const C3D_Mtx *vp, Point eye, const uint32_t *exclude, int count) {
     C3D_FVec plane[4]={FVec4_Add(vp->r[3],vp->r[0]), FVec4_Subtract(vp->r[3],vp->r[0]),
                        FVec4_Add(vp->r[3],vp->r[1]), FVec4_Subtract(vp->r[3],vp->r[1])};
     for (int j=0; j<4; ++j) {
@@ -808,10 +840,16 @@ static int choose(Choice *selected, const C3D_Mtx *vp, Point eye, const uint32_t
     }
     int n=0;
     for (uint32_t id=1; id<world.count && id<W_LIMIT; ++id) {
+        const WorldObject *o=world.objects+id;
+        if (o->type==W_TRIGGER) {
+            if (!(o->flags&WF_TRAP) || view->count>=sizeof(view->mines)/sizeof(view->mines[0])) continue;
+            float x=o->pos.x-eye.x,y=o->pos.y-eye.y,z=o->pos.z-eye.z;
+            if (x*x+y*y+z*z<18*18 && inView(plane,&o->pos,.55f) && worldMineVisible(o))
+                view->mines[view->count++]=o;
+            continue;
+        }
         const WorldPos *pos=placement(id,exclude,count);
         if (!pos) continue;
-        const WorldObject *o=world.objects+id;
-        int j;
         Playback *play=state(id,o);
         uint32_t suit=play->stunt ? play->stunt : play->suit;
         if (!suit) continue;
@@ -823,18 +861,14 @@ static int choose(Choice *selected, const C3D_Mtx *vp, Point eye, const uint32_t
         bool speaker=world.inDialog && (world.speaker==id || world.listener==id);
         if (!speaker && !play->stunt) {
             if (d>(65+radius)*(65+radius)) continue;
-            for (j=0; j<4; ++j) {
-                C3D_FVec p=plane[j];
-                if (p.x*pos->x+p.y*pos->y+p.z*pos->z+p.w < -radius) break;
-            }
-            if (j!=4) continue;
+            if (!inView(plane,pos,radius)) continue;
         }
         float score=speaker || play->stunt ? -2 : partyActor(id) ? -1 : d/(1+fminf(radius,4));
         int at=n;
         while (at && score<selected[at-1].score) --at;
         if (at==VISIBLE) continue;
         if (n<VISIBLE) ++n;
-        for (j=n-1; j>at; --j) selected[j]=selected[j-1];
+        for (int j=n-1; j>at; --j) selected[j]=selected[j-1];
         selected[at]=(Choice){id,score};
     }
     return n;
@@ -900,7 +934,8 @@ void castDraw(const C3D_Mtx *vp, Point eye, C3D_Tex *shading, int transform,
     ++bank.frame;
     bank.used=layerCount=0;
     Choice selected[VISIBLE];
-    int n=choose(selected,vp,eye,exclude,count);
+    MineView view={.count=0};
+    int n=choose(selected,&view,vp,eye,exclude,count);
     C3D_TexBind(1,shading);
     for (int i=0; i<n && C3D_GetCmdBufUsage()<.73f; ++i) {
         uint32_t id=selected[i].id;
@@ -909,7 +944,8 @@ void castDraw(const C3D_Mtx *vp, Point eye, C3D_Tex *shading, int transform,
     drawLayers(transform);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,transform,vp);
     drawShots(eye);
-    // All parts and blaster trails occupy one contiguous stream. Citro3D
+    bank.used+=ordnanceDraw(vp,&view,bank.stream+bank.used,STREAM_COUNT-bank.used);
+    // All parts and effects occupy one contiguous stream. Citro3D
     // submits the queued draws only at frame end.
     if (bank.used) GSPGPU_FlushDataCache(bank.stream,bank.used*sizeof(Vertex));
 }

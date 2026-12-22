@@ -172,24 +172,45 @@ static void locksAndLoot(void) {
     assert(held("g_i_parts01")==1 && held("compont_00001")==2 && held("g_i_progspike01")==1);
     assert(!(box->flags&WF_OPEN));
 }
+static int detonations;
+static WorldPos blastPosition;
+static void explosion(uint32_t actor,WorldPos at,int effect,float duration) {
+    (void)actor; (void)duration;
+    if (effect==3003) {
+        ++detonations;
+        blastPosition=at;
+    }
+}
 static void mineLoop(void) {
     openArea("001ebo");
     uint32_t pc=worldPC();
     world.objects[pc].skills[1]=0;
     give("g_i_trapkit004",2);
+    hooks.effect=explosion;
     sheetsOpen(INVENTORY);
     uint32_t mine=world.count;
     assert(!press(KEY_A) && world.count==mine && held("g_i_trapkit004")==2);
     world.objects[pc].skills[1]=5;
     assert(press(KEY_A) && held("g_i_trapkit004")==1);
-    assert(world.objects[mine].owner==pc && (world.objects[mine].flags&WF_TRAP));
+    assert(world.objects[mine].owner==pc && worldMineVisible(&world.objects[mine]));
     Request req;
     worldUse(mine); assert(worldPoll(&req) && req.kind==REQ_UNLOCK);
     sheetsRequest(req); press(KEY_DDOWN); assert(press(KEY_A));
-    assert(!(world.objects[mine].flags&WF_TRAP) && held("g_i_trapkit004")==2);
+    assert(!worldMineVisible(&world.objects[mine]) && !detonations && held("g_i_trapkit004")==2);
     sheetsOpen(INVENTORY);
     assert(press(KEY_A) && held("g_i_trapkit004")==1);
-    assert(world.objects[world.count-1].flags&WF_TRAP);
+    mine=world.count-1;
+    WorldObject *trap=&world.objects[mine];
+    trap->owner=0;
+    trap->level=100;
+    trap->pos=(WorldPos){8,3,2,0};
+    assert(!worldMineVisible(trap));
+    trap->flags|=WF_PERCEIVED;
+    assert(worldMineVisible(trap));
+    worldBurn(mine);
+    worldBurn(mine);
+    assert(!worldMineVisible(trap) && detonations==1);
+    assert(blastPosition.x==8 && blastPosition.y==3 && blastPosition.z==2);
 }
 static void party(void) {
     openArea("001ebo");

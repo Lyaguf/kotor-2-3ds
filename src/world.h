@@ -65,6 +65,7 @@ uint32_t worldFind(const char *tag, unsigned occurrence, uint32_t types);
 uint32_t worldSpawn(const char *ref, uint32_t type, WorldPos pos, uint32_t owner, int count);
 void worldDestroy(uint32_t id);
 bool worldEvent(uint32_t id, enum WorldEvent event, uint32_t source);
+bool worldMineVisible(const WorldObject *obj);
 bool worldScript(const char *ref, uint32_t self, int var, int *result);
 uint32_t worldRandom(uint32_t count);
 int worldNumber(const char *name);

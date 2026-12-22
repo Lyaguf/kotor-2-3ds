@@ -719,6 +719,10 @@ static bool attach(uint32_t target,const Description *desc,const Effect *src,int
         }
         break;
     case 180: case 207:
+        // WE_TRAP already emitted the blast at the mine. k_trp_generic also
+        // requests a sonic effect at a spell target that a mine doesn't have.
+        if (target==W_AREA && (n==3007 || n==1044) && worldGet(creator) &&
+            (world.objects[creator].flags&WF_TRAP)) break;
         visual(visualTarget,at,n,action==180?p[1]:p[3],seconds);
         break;
     case 250:
