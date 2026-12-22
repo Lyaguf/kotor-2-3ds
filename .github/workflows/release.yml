@@ -1,9 +1,14 @@
-name: Deckwalk
+name: Publish Deckwalk
 on:
   push:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a new release from main (CIA and QR code)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,11 +16,29 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select release version
+        id: version
+        if: inputs.publish || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' | python3 packaging/release.py --next-tag)
+          else
+            echo "::error::Select main to publish a release."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Test text conversion
         run: python3 tests/test_language.py
       - name: Install verified packaging tools
@@ -32,18 +55,22 @@ jobs:
           chmod +x bin/makerom bin/bannertool
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build SD-only CIA and conversion kit
+        env:
+          DECKWALK_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          python3 release.py
+          python3 packaging/release.py
           cp build/Deckwalk.cia Deckwalk.cia
           sha256sum Deckwalk.cia > SHA256SUMS
       - name: Generate the versioned direct-install QR
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.tag != ''
+        env:
+          DECKWALK_TAG: ${{ steps.version.outputs.tag }}
         run: |
           echo 'segno==1.6.6 --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7' > "$RUNNER_TEMP/qr.txt"
           python3 -m pip install --target "$RUNNER_TEMP/qr" --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/qr.txt"
           PYTHONPATH="$RUNNER_TEMP/qr" python3 - <<'PY'
           import os, segno
-          url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['GITHUB_REF_NAME']}/Deckwalk.cia"
+          url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['DECKWALK_TAG']}/Deckwalk.cia"
           segno.make_qr(url, error='m').save('Deckwalk-QR.png', scale=8, border=4)
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -56,7 +83,11 @@ jobs:
             SHA256SUMS
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      needs.build.outputs.tag != '' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+    concurrency: deckwalk-release
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -65,21 +96,26 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Deckwalk
-      - name: Publish tagged build
+      - name: Publish CIA and QR code
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           sha256sum -c SHA256SUMS
+          test -s Deckwalk-QR.png
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          assets="$base/releases/download/$GITHUB_REF_NAME"
+          assets="$base/releases/download/$TAG"
           cat > notes.md <<EOF
           [Download Deckwalk.cia]($assets/Deckwalk.cia) or open **FBI → Remote Install → Scan QR Code** on your New 3DS.
           
           ![QR code for Deckwalk.cia]($assets/Deckwalk-QR.png)
           
-          **Engine only.** [Prepare your SD card]($base#readme) from your own English PC installation and optional TSLRCM. No game files or firmware are included. [MIT license]($base/blob/$GITHUB_REF_NAME/LICENSE) · [Runtime notices]($base/tree/$GITHUB_REF_NAME/notices)
+          **Engine only.** [Prepare your SD card]($base#readme) from your own English PC installation and optional TSLRCM. No game files or firmware are included. [MIT license]($base/blob/$TAG/LICENSE) · [Runtime notices]($base/tree/$TAG/notices)
           
           SHA-256: $(cut -d' ' -f1 SHA256SUMS)
           EOF
-          gh release create "$GITHUB_REF_NAME" Deckwalk.cia Deckwalk-QR.png \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Deckwalk $GITHUB_REF_NAME" --notes-file notes.md
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
+          gh release create "$TAG" Deckwalk.cia Deckwalk-QR.png \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Deckwalk $TAG" --notes-file notes.md

@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from effects import write_effects
 from members import rules
 from objects import write_template
@@ -66,8 +66,8 @@ def main():
         tmp = Path(tmp)
         runner = tmp / ('skirmish_test.exe' if sys.platform == 'win32' else 'skirmish_test')
         sources = ('plot', 'creation', 'world', 'engine', 'area', 'progression', 'commands', 'members', 'effects', 'ncs')
-        subprocess.run([*cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-I', HERE,
-                        *(HERE / (name + '.c') for name in sources), Path(__file__).with_name('skirmish_test.c'),
+        subprocess.run([*cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-I', HERE / 'src',
+                        *(HERE / 'src' / (name + '.c') for name in sources), Path(__file__).with_name('skirmish_test.c'),
                         '-lm', '-o', runner], check=True)
         for mod in ([None, args.mod] if args.mod else [None]):
             path = tmp / 'skirmish.dat'

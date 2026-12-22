@@ -110,7 +110,7 @@ Open **FBI → Remote Install → Scan QR Code** and scan the image on the [rele
 Откройте командную строку в папке с `prepare.cmd` и укажите путь к своему `dialog.tlk`:
 
 ```bat
-python language.py --scene 3ds\Deckwalk\scene.bin --tlk "D:\Russian\dialog.tlk" --language ru
+python tools\language.py --scene 3ds\Deckwalk\scene.bin --tlk "D:\Russian\dialog.tlk" --language ru
 ```
 
 Скопируйте папку `3ds\Deckwalk\languages` в `SD:/3ds/Deckwalk/` и выберите **Language → Русский** в главном меню. Без `ru.dwl` переведены только интерфейс и часть пролога. Для реплик, которые хранятся в самом моде, а не в `dialog.tlk`, можно добавить `--inline path.json` со словарём переводов в UTF-8.
@@ -118,7 +118,7 @@ python language.py --scene 3ds\Deckwalk\scene.bin --tlk "D:\Russian\dialog.tlk" 
 По умолчанию озвучка английская. Если у вас есть русская озвучка, подготовьте её отдельно и скопируйте новые файлы из `audio` в одноимённую папку на SD-карте:
 
 ```bat
-python soundtrack.py --voice-source "D:\Russian\StreamVoice" --language ru --output 3ds\Deckwalk\audio
+python tools\soundtrack.py --voice-source "D:\Russian\StreamVoice" --language ru --output 3ds\Deckwalk\audio
 ```
 
 </details>
@@ -126,9 +126,13 @@ python soundtrack.py --voice-source "D:\Russian\StreamVoice" --language ru --out
 <details>
 <summary>Build the engine from source</summary>
 
-Install Python 3.10+, Docker with Linux containers, [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Put both packaging tools on your PATH, then run `python release.py` in the source directory. The output is `build/Deckwalk.cia`. Building the engine does not require game files.
+The 3DS engine and shader live in `src/`, PC data converters in `tools/`, and CIA packaging in `packaging/`. Native test drivers and their Python runners are in `tests/`.
 
-The [release workflow](https://github.com/Lyaguf/kotor-2-3ds/actions/workflows/release.yml) builds on `main` and on manual dispatch. Pushing a `vMAJOR.0.PATCH` tag matching `VERSION` in `release.py` publishes the CIA and its QR code.
+Install Python 3.10+, Docker with Linux containers, [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Put both packaging tools on your PATH, then run `python packaging/release.py` from the repository root. The output is `build/Deckwalk.cia`. Building the engine does not require game files.
+
+Merges to `main` build the engine without publishing. To release it, open [Actions → Publish Deckwalk](https://github.com/Lyaguf/kotor-2-3ds/actions/workflows/release.yml), select **Run workflow**, choose `main`, check **Publish a new release**, and click **Run workflow**. GitHub tags the selected commit with the next available version and publishes `Deckwalk.cia` and its QR code. Leave the box unchecked for a test build.
+
+Maintainers can also push a `vMAJOR.0.PATCH` tag. The version must be at least `VERSION` in `packaging/release.py`. After patch 15, the next version is the next major with patch 0.
 
 </details>
 

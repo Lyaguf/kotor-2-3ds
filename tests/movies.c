@@ -1,7 +1,7 @@
 // Host: cc tests/movies.c -O2 -ljpeg -o check-movies
 // Run in a scratch directory with the converted *.dwm paths as arguments.
 #undef NDEBUG
-#include "../movies.c"
+#include "../src/movies.c"
 #include <assert.h>
 
 static uint16_t screen[WIDTH][HEIGHT];

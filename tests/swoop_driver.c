@@ -3,7 +3,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include "swoop_driver.h"
-#include "../swoop.c"
+#include "../src/swoop.c"
 
 const SwoopCourse courses[COURSE_COUNT] = {
     [TELOS] = {"211TEL", "207tel", "211TEL_Swoop_Return", "211TEL_SWOOP_"},

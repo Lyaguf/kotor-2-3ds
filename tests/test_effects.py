@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from effects import write_effects
 from module import fields, table
 from plot import actions, script
@@ -57,8 +57,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         tmp = Path(tmp)
         runner = tmp / ('effects_test.exe' if sys.platform == 'win32' else 'effects_test')
-        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                        HERE / 'ncs.c', HERE / 'effects.c', Path(__file__).with_name('effects_test.c'),
+        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                        HERE / 'src' / 'ncs.c', HERE / 'src' / 'effects.c', Path(__file__).with_name('effects_test.c'),
                         '-o', runner, '-lm'], check=True)
         for mod in ([None, args.mod] if args.mod else [None]):
             path = tmp / 'effects.dat'

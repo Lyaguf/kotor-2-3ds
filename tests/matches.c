@@ -1,5 +1,5 @@
 #include "matches.h"
-#include "../pazaak.c"
+#include "../src/pazaak.c"
 
 // Close the conversation, but stop the world clock at the minigame request.
 Request matchRequest(int reply) {

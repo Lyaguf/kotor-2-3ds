@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from module import fields, uint
 from resources import Resources
 from story import localized
@@ -88,8 +88,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         tmp = Path(tmp)
         runner = tmp / ('talks_test.exe' if sys.platform == 'win32' else 'talks_test')
-        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                        HERE / 'talks.c', Path(__file__).with_name('talks_test.c'), '-o', runner], check=True)
+        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                        HERE / 'src' / 'talks.c', Path(__file__).with_name('talks_test.c'), '-o', runner], check=True)
         check(args.game, args.mod, tmp, runner)
 
 

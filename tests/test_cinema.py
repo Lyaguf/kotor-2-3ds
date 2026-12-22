@@ -10,7 +10,7 @@ import tempfile
 import numpy as np
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from cinema import write_cinema
 from module import fields, string, table, uint
 from objects import _camera
@@ -166,8 +166,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=HERE) as tmp:
         tmp = Path(tmp)
         runner = tmp / ('cinema_test.exe' if sys.platform == 'win32' else 'cinema_test')
-        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                        HERE / 'cinema.c', HERE / 'talks.c', Path(__file__).with_name('cinema_test.c'),
+        subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                        HERE / 'src' / 'cinema.c', HERE / 'src' / 'talks.c', Path(__file__).with_name('cinema_test.c'),
                         '-o', runner, '-lm'], check=True)
         check(args.game, args.mod, tmp, runner)
 

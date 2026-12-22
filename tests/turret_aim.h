@@ -3,7 +3,7 @@
 // Read the packed flight paths and live pose, but drive only the controls.
 // Keep the turret's private game state distinct from the campaign's.
 #define game gunner
-#include "../turret.c"
+#include "../src/turret.c"
 #undef game
 
 static void steer(float yaw, float pitch) {

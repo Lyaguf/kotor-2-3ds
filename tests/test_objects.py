@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from module import fields, table, uint
 from objects import (MemberObject, WorldCamera, WorldItem, WorldObject, WorldPoint,
                      WorldPos, write_objects, write_template)
@@ -44,7 +44,7 @@ def check_abi(cc):
         src = Path(scratch) / 'objects_abi.c'
         src.write_text('\n'.join(checks) + '\n')
         compiler = [cc, 'cc'] if Path(cc).stem.lower() == 'zig' else [cc]
-        subprocess.run([*compiler, '-I', HERE, '-std=c11', '-c', src, '-o', src.with_suffix('.o')], check=True)
+        subprocess.run([*compiler, '-I', HERE / 'src', '-std=c11', '-c', src, '-o', src.with_suffix('.o')], check=True)
     print(f'Native ABI: {sizeof(WorldObject)} per object, {sizeof(WorldPoint)} per vertex, '
           f'{sizeof(WorldCamera)} per camera, {sizeof(WorldItem)} per content record')
 

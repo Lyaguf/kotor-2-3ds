@@ -1,7 +1,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include <ctype.h>
-#include "../logbook.c"
+#include "../src/logbook.c"
 
 // A real binary payload crossing several stream boundaries, independent of
 // world.c's internal version. Nothing here opens the installation's saves.

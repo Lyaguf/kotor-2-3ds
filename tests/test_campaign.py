@@ -9,7 +9,7 @@ import tempfile
 from zlib import crc32
 
 HERE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / 'tools'))
 from cinema import write_cinema
 from pack import decode
 from plot import NCS, _Payloads, script, write_plot
@@ -50,8 +50,8 @@ def story_archive(game, mod, path):
 def build(cc, runner):
     sources = 'plot creation world area commands progression engine ncs talks effects members director cinema'.split()
     compiler = [cc, 'cc'] if Path(cc).stem.lower() == 'zig' else [cc]
-    subprocess.run([*compiler, '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-I', HERE,
-                    *(HERE / (name + '.c') for name in sources), HERE / 'tests/campaign_test.c',
+    subprocess.run([*compiler, '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-I', HERE / 'src',
+                    *(HERE / 'src' / (name + '.c') for name in sources), HERE / 'tests/campaign_test.c',
                     '-o', runner, '-lm'], check=True)
 
 
