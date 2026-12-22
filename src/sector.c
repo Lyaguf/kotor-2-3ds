@@ -5,10 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Room VIS masks and WOK cells stay in ordinary memory. All rooms
-// share one texture bank; only the nearest visible mesh pages need linear RAM.
+// Keep the visible set independent of how much geometry fits in linear RAM.
 #define PAGE_SIZE (128u * 1024)
 #define CACHE_SLOTS 24
+#define RESIDENT_LIMIT (8u * 1024 * 1024)
+#define LINEAR_RESERVE (8u * 1024 * 1024) // Actor meshes, textures, movies and minigames.
 #define TEXTURE_LIMIT (3u * 1024 * 1024)
 #define UNLIT 0xffff
 
@@ -46,12 +47,14 @@ static struct {
     Page *pages;
     C3D_Tex *images;
     u32 loaded, count, slots, frame;
+    u8 *pool;
+    bool resident;
     Slot cache[CACHE_SLOTS];
 } stream;
 
 void sectorClose(void) {
     if (stream.file) fclose(stream.file);
-    if (stream.cache[0].data) linearFree(stream.cache[0].data);
+    if (stream.pool) linearFree(stream.pool);
     for (u32 i = 0; i < stream.loaded; ++i) C3D_TexDelete(&stream.images[i]);
     free(stream.images);
     free(stream.pages);
@@ -64,6 +67,8 @@ void sectorClose(void) {
 static u32 pageSize(const Page *p) {
     return p->batches*sizeof(Group) + p->vertices*sizeof(Vertex) + p->indices*sizeof(u16);
 }
+
+static bool preparePages(u32 available);
 
 bool sectorOpen(u32 offset) {
     sectorClose();
@@ -119,9 +124,11 @@ bool sectorOpen(u32 offset) {
     if (!shared && size != offset+h.bytes-start) goto fail;
     stream.count = h.pages;
     stream.slots = h.pages < CACHE_SLOTS ? h.pages : CACHE_SLOTS;
-    u8 *pool = linearAlloc(PAGE_SIZE*stream.slots);
-    if (!pool) goto fail;
-    for (u32 i = 0; i < stream.slots; ++i) stream.cache[i].data = pool + i*PAGE_SIZE;
+    if (!preparePages(linearSpaceFree())) goto fail;
+    if (stream.resident) {
+        fclose(stream.file);
+        stream.file = NULL;
+    }
     sector.spawn = h.spawn;
     sector.yaw = h.yaw;
     sector.count = h.cells;
@@ -147,27 +154,67 @@ static float distance2(const Bounds *box, Point p) {
     return x*x + y*y + z*z;
 }
 
-static Slot *loadPage(const Page *p) {
-    Slot *slot = stream.cache;
-    for (u32 i = 1; i < stream.slots; ++i)
-        if (stream.cache[i].last < slot->last) slot = &stream.cache[i];
-    slot->page = NULL;
+static bool readPage(const Page *p, u8 *data, u32 previousEnd) {
     u32 bytes = pageSize(p);
-    if (fseek(stream.file, p->offset, SEEK_SET) ||
-        !fread(slot->data, bytes, 1, stream.file)) return NULL;
-    const Group *groups = (const Group *)slot->data;
+    if ((p->offset != previousEnd && fseek(stream.file, p->offset, SEEK_SET)) ||
+        !fread(data, bytes, 1, stream.file)) return false;
+    const Group *groups = (const Group *)data;
     u32 n = 0;
     for (u32 i = 0; i < p->batches; ++i) {
         const Group *g = &groups[i];
         if (!g->count || g->count%3 || g->diffuse >= stream.loaded ||
-            (g->light != UNLIT && g->light >= stream.loaded)) return NULL;
+            (g->light != UNLIT && g->light >= stream.loaded)) return false;
         n += g->count;
     }
-    if (n != p->indices) return NULL;
-    const u16 *indices = (const u16 *)(slot->data + bytes) - n;
+    if (n != p->indices) return false;
+    const u16 *indices = (const u16 *)(data + bytes) - n;
     for (u32 i = 0; i < n; ++i)
-        if (indices[i] >= p->vertices) return NULL;
-    GSPGPU_FlushDataCache(slot->data, bytes);
+        if (indices[i] >= p->vertices) return false;
+    return true;
+}
+
+static u32 pageStride(const Page *p) {
+    return (pageSize(p) + 127u) & ~127u;
+}
+
+static bool preparePages(u32 available) {
+    // Pack pages at their actual sizes during the area transition. If memory
+    // is tight or fragmented, retain the original fixed-size streaming cache.
+    u32 total = 0;
+    for (u32 i = 0; i < stream.count; ++i) total += pageStride(&stream.pages[i]);
+    if (total <= RESIDENT_LIMIT && available >= total + LINEAR_RESERVE)
+        stream.pool = linearAlloc(total);
+    if (!stream.pool) {
+        stream.pool = linearAlloc(PAGE_SIZE * stream.slots);
+        if (!stream.pool) return false;
+        for (u32 i = 0; i < stream.slots; ++i)
+            stream.cache[i].data = stream.pool + i * PAGE_SIZE;
+        return true;
+    }
+    u32 offset = 0, previousEnd = 0;
+    for (u32 i = 0; i < stream.count; ++i) {
+        Page *p = &stream.pages[i];
+        if (!readPage(p, stream.pool + offset, previousEnd)) return false;
+        previousEnd = p->offset + pageSize(p);
+        p->offset = offset;
+        offset += pageStride(p);
+    }
+    GSPGPU_FlushDataCache(stream.pool, total);
+    stream.resident = true;
+    return true;
+}
+
+static Slot *loadPage(const Page *p) {
+    Slot *slot = stream.cache;
+    for (u32 i = 1; i < stream.slots; ++i)
+        if (stream.cache[i].last < slot->last) slot = &stream.cache[i];
+    if (stream.resident) {
+        slot->data = stream.pool + p->offset;
+    } else {
+        slot->page = NULL;
+        if (!readPage(p, slot->data, 0)) return NULL;
+        GSPGPU_FlushDataCache(slot->data, pageSize(p));
+    }
     slot->page = p;
     slot->last = stream.frame;
     return slot;
@@ -248,7 +295,7 @@ static void drawPages(const Choice *selected, int count, const C3D_FVec planes[4
 }
 
 void sectorDraw(const C3D_Mtx *vp, Point eye, Point focus, C3D_Tex *shading, int transform) {
-    if (!stream.file) return;
+    if (!stream.pool) return;
     C3D_FVec planes[4] = {FVec4_Add(vp->r[3], vp->r[0]), FVec4_Subtract(vp->r[3], vp->r[0]),
                           FVec4_Add(vp->r[3], vp->r[1]), FVec4_Subtract(vp->r[3], vp->r[1])};
     Choice selected[CACHE_SLOTS];

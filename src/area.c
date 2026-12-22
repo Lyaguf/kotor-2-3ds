@@ -270,6 +270,13 @@ uint32_t worldBlocking(WorldPos a,WorldPos b) {
     for (uint32_t i=W_FIRST;i<world.count;++i) {
         WorldObject *o=worldGet(i);
         if (!o || o->type!=W_DOOR || o->flags&WF_HIDDEN) continue;
+        // Reject segments outside the leaf's bounds before doing rotation
+        // and animation checks for every sight ray in the area.
+        const float reach=1.55f+2*DOOR_CLEARANCE;
+        if ((a.x<o->pos.x-reach && b.x<o->pos.x-reach) ||
+            (a.x>o->pos.x+reach && b.x>o->pos.x+reach) ||
+            (a.y<o->pos.y-reach && b.y<o->pos.y-reach) ||
+            (a.y>o->pos.y+reach && b.y>o->pos.y+reach)) continue;
         if ((o->flags&WF_OPEN) && (!hooks.doorOpening || !hooks.doorOpening(i))) continue;
         float c=cosf(o->pos.yaw*RAD),s=sinf(o->pos.yaw*RAD);
         float x=a.x-o->pos.x,y=a.y-o->pos.y,dx=b.x-a.x,dy=b.y-a.y;
