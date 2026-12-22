@@ -100,10 +100,14 @@ static void opening(uint32_t type, uint32_t appearance, int animation) {
     assert(rest);
     for (uint32_t i=0; i<r.mesh->vertices; ++i) skinPoint(r.skin+i,rest[i]);
     o->flags|=WF_OPEN;
+    assert(castDoorOpening(W_FIRST)==(type==W_DOOR));
     advance(p,o);
     Sample opening=sample(&r,p,o,W_FIRST);
     assert(opening.clip && opening.clip->action==202 && opening.time==0);
+    world.clock+=opening.clip->seconds*.5f;
+    assert(castDoorOpening(W_FIRST)==(type==W_DOOR));
     world.clock+=10;
+    assert(!castDoorOpening(W_FIRST));
     Sample opened=sample(&r,p,o,W_FIRST);
     assert(opened.clip && opened.clip->action==OPENED && tracks(&r,NULL,opened.clip));
     pose(&r,opened,NULL);
@@ -259,6 +263,32 @@ static void droids(void) {
     assert(!state(W_EXILE,object+W_EXILE)->stunt && bank.shots[0].seconds==0);
 }
 
+static void forceCage(void) {
+    WorldObject *o=object+W_FIRST;
+    *o=(WorldObject){.type=W_PLACEABLE,.appearance=173};
+    Rig rig=model(state(W_FIRST,o));
+    for (int open=0;open<=1;open++) {
+        const Clip *clip=findClip(&rig,open ? OPENED : CLOSED);
+        assert(clip && tracks(&rig,NULL,clip));
+        pose(&rig,(Sample){clip,0},NULL);
+        int frame=0,glow=0,field=0;
+        for (unsigned i=0;i<rig.mesh->parts;i++) {
+            const Part *p=rig.parts+i;
+            float a=bank.alpha[p->node];
+            if (!additivePart(o,p,p->texture)) {
+                assert(a==1.f);
+                ++frame;
+            } else if (rig.bones[p->node].alpha<1) {
+                ++field;
+                assert(fabsf(a-(open ? 0.f : .35f))<.01f);
+            } else {
+                ++glow;
+                assert(a==(open ? 0.f : 1.f));
+            }
+        }
+        assert(frame && field==4 && glow==4);
+    }
+}
 static void residency(void) {
     for (uint32_t i=1; i<=bank.h.meshes; ++i) {
         ++bank.frame;
@@ -298,6 +328,7 @@ int main(int argc, char **argv) {
     opening(W_PLACEABLE,39,2);
     staged(136); staged(91); stunts();
     droids();
+    forceCage();
     residency();
     printf("CAST: %u rigs, %u costumes, %u textures, %u bytes\n",bank.h.meshes,bank.h.suits,bank.h.images,bytes);
     castClose();

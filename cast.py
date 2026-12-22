@@ -134,13 +134,13 @@ class _Cast:
         return ref and (ref in self.res.offsets or (ref, 3) in self.res.overrides or
                         (ref, 3007) in self.res.overrides)
 
-    def _image(self, ref, image, alpha):
+    def _image(self, ref, image, alpha, additive=False):
         from pack import tiled
         # Keep texture IDs (and thus mesh grouping and costume keys) stable.
         # Tiled images are multiples of 8x8, so no extra padding is needed.
         pixels = memoryview(tiled(image, False, alpha))[8:]
         pos = self.pixels.put((image.size, alpha), pixels) - self.start
-        self.tex_index.append(pack('<I4H', pos, *image.size, alpha, 0))
+        self.tex_index.append(pack('<I4H', pos, *image.size, alpha, additive))
         self.textures[ref] = len(self.tex_index)
         return len(self.tex_index)
 
@@ -179,7 +179,7 @@ class _Cast:
         dims = tuple(max(8, 1 << (n-1).bit_length()) for n in image.size)
         if image.size != dims:
             image = image.resize(dims, Image.Resampling.LANCZOS)
-        return self._image(ref, image, alpha)
+        return self._image(ref, image, alpha, b'blending additive' in txi)
 
     def _material(self, mdl, h, tex, model):
         texture = self._texture(tex)

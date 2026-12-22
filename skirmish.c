@@ -73,17 +73,13 @@ static bool present(uint32_t id) {
 static bool alive(uint32_t id) {
     return present(id) && world.objects[id].type==W_CREATURE;
 }
-static bool partySide(uint32_t id) {
-    if (id>=W_PUP && id<W_FIRST) return world.puppets[id-W_PUP]==id && membersInParty(world.puppetOwner[id-W_PUP]);
-    return membersInParty(id);
-}
 static bool validTarget(uint32_t id) {
     if (!present(id)) return false;
     WorldObject *o=world.objects+id;
     return o->type==W_CREATURE || ((o->type&(W_DOOR|W_PLACEABLE)) && !(o->flags&WF_OPEN) && worldBashable(o));
 }
 static bool visible(uint32_t a,uint32_t b) {
-    return !hooks.sight || hooks.sight(position(a),position(b));
+    return worldCombatSight(position(a),position(b));
 }
 // The centre of a closed door is behind its own collision boundary. Approach
 // the face on our side; the walkmesh and all other doors still block sight.
@@ -225,15 +221,18 @@ static Gear equipped(uint32_t id,uint32_t versus) {
     if ((unsigned)o->size<COUNT(rules.size)) {
         g.ac+=rules.size[o->size]; g.attack+=rules.size[o->size];
     }
-    if (o->combat.scaledLevel) {
-        const Scale *s=scaling(o);
-        g.attack+=(int)(s->attack*o->combat.scaledLevel);
-        g.ac+=(int)(s->armor*o->combat.scaledLevel);
-    } else for (unsigned i=0;i<3;i++) {
+    // AutoBalance adds to class attack and defense; it does not replace them.
+    for (unsigned i=0;i<3;i++) {
         int c=o->classes[i],lv=o->levels[i];
         if ((unsigned)c>=COUNT(rules.classes) || !lv) continue;
         lv=clamp(lv,1,50)-1;
         g.attack+=rules.classes[c].attack[lv]; g.ac+=rules.classes[c].ac[lv];
+    }
+    if (o->combat.scaledLevel) {
+        const Scale *s=scaling(o);
+        float attack=s->attack*o->combat.scaledLevel,armor=s->armor*o->combat.scaledLevel;
+        g.attack+=s->attack<1 ? (int)ceilf(attack)-1 : (int)attack;
+        g.ac+=o->combat.balance==2 || o->combat.balance==4 ? (int)ceilf(armor)-1 : (int)armor;
     }
     int dex=g.stats[1],limit=weapon(g.slot[BODY])->dex;
     if (limit>=0) dex=clamp(dex,-5,limit+bonus(&g,g.main,68,-1));
@@ -283,7 +282,9 @@ static int accuracy(const Gear *a,const Gear *b,const WorldObject *hand,Order or
     int stat=blaster ? a->stats[1] : a->stats[0];
     if (!blaster && (feat(a,194) || (saber && feat(a,193))) && stat<a->stats[1]) stat=a->stats[1];
     int atk=a->attack+stat+dueling(a)+effectsModifier(a->id,FX_ATTACK,off ? 2 : 1,b->id);
-    atk+=bonus(a,hand,5,-1)+bonus(a,hand,38,-1)+bonus(a,hand,40,victim->race)-bonus(a,hand,8,-1)-bonus(a,hand,41,-1);
+    // The PC attack roll does not apply the legacy ToHitPenalty on creature
+    // hides in addition to their Dexterity penalty (e.g. -4 DEX mod on Peragus).
+    atk+=bonus(a,hand,5,-1)+bonus(a,hand,38,-1)+bonus(a,hand,40,victim->race)-bonus(a,hand,8,-1);
     if (w->proficiency>=39 && w->proficiency<=44) atk+=feat(a,w->proficiency-7);
     if (w->proficiency && !feat(a,w->proficiency) && !feat(a,93)) atk-=4;
     if (saber) atk+=rank(a,156,3);
@@ -360,7 +361,8 @@ static int weaponDamage(const Gear *a,const Gear *b,const WorldObject *hand,Orde
     bool gun=ranged(hand);
     Dice base=w->dice;
     int damage[13]={0}, extra=0,echani=0;
-    int flat=bonus(a,hand,5,-1)-bonus(a,hand,15,-1)+2*rank(a,153,3);
+    // DamagePenalty affects the item description, not the PC combat roll.
+    int flat=bonus(a,hand,5,-1)+2*rank(a,153,3);
     if (w->proficiency>=39 && w->proficiency<=44 && feat(a,w->proficiency+7)) flat+=2;
     if (!gun) {
         int str=a->stats[0];
@@ -393,14 +395,16 @@ static int weaponDamage(const Gear *a,const Gear *b,const WorldObject *hand,Orde
     if (a->form==259) flat+=3;
     int times=critical ? w->multiplier+(order.move==POWER)+(a->form==262) : 1;
     int total=0;
-    if (!bonus(a,hand,31,-1)) for (int i=0;i<times;i++) total+=dice(base)+flat;
+    int baseMult=1;
+    if (attacker->combat.scaledLevel)
+        baseMult=clamp((int)ceilf((attacker->combat.scaledLevel-1)*scaling(attacker)->damage),1,INT32_MAX);
+    if (!bonus(a,hand,31,-1)) for (int i=0;i<times;i++) total+=dice(base)*baseMult+flat;
     if (victim->type==W_CREATURE && worldDistance(attacker->pos,victim->pos)<10 &&
         (effectsDebilitated(b->id) || cosf((bearing(victim->pos,attacker->pos)-victim->pos.yaw)*RAD)<0) &&
         !bonus(b,b->main,24,0)) extra+=dice((Dice){rank(a,60,10),6});
     total+=extra+effectsModifier(a->id,FX_DAMAGE,type,b->id);
     float mult=1;
     if (membersInParty(b->id) && !membersInParty(a->id)) mult=rules.difficulty[clamp(world.difficulty,0,3)];
-    if (attacker->combat.scaledLevel) mult*=fmaxf(1,attacker->combat.scaledLevel*scaling(attacker)->damage);
     for (unsigned i=0;i<COUNT(damage);i++) if ((1<<i)==type) { total+=damage[i]; damage[i]=0; }
     if (total>20 && feat(b,123)) total-=total/10;
     int lost=0;
@@ -526,6 +530,7 @@ static bool known(uint32_t actor,int spell) {
 }
 static bool available(uint32_t id,Order o,bool reserve) {
     if (!alive(id) || !validTarget(o.target)) return false;
+    if (alive(o.target) && !worldCanEngage(id,o.target)) return false;
     if (o.move==ITEM_USE) {
         WorldObject *it=worldGet(o.item);
         if (!usableBy(id,it) || skirmishItemSpell(o.item)!=o.spell) return false;
@@ -631,7 +636,7 @@ static void enroll(uint32_t id) {
 void skirmishFeat(uint32_t actor,uint32_t target,int featId) {
     if (!alive(actor) || !validTarget(target) || actor==target) return;
     worldAttack(actor,target);
-    if (!world.combat) return;
+    if (!world.combat || area.actors[actor].attack!=target) return;
     enroll(actor);
     tracks[actor].requested=featId;
     fight.scan=0;
@@ -653,7 +658,7 @@ static bool partyEnemy(uint32_t id) {
     return false;
 }
 static uint32_t closestParty(uint32_t actor) {
-    float distance=18;
+    float distance=ENCOUNTER_RANGE;
     uint32_t best=0;
     for (unsigned i=0;i<world.partySize;i++) {
         uint32_t id=world.party[i];
@@ -666,8 +671,8 @@ static uint32_t closestParty(uint32_t actor) {
     return best;
 }
 static void automatic(uint32_t id,uint32_t target) {
-    tracks[id].automatic=target;
     worldAttack(id,target);
+    if (area.actors[id].attack==target) tracks[id].automatic=target;
 }
 static void updateTargets(void) {
     fight.scan=.20f;
@@ -681,12 +686,13 @@ static void updateTargets(void) {
         if (!validTarget(state->attack)) state->attack=0;
         if (state->attack!=tracks[id].automatic) tracks[id].automatic=0;
         Track *t=&tracks[id];
-        if (state->attack && t->opponent==state->attack && t->hostile) {
-            // A surrender or a genuine escape breaks pursuit. Scripted attacks
-            // that began between non-hostile actors must continue unmodified.
-            float d=worldDistance(position(id),position(state->attack));
-            if (!hostile(id,state->attack) || d>35 || (d>18 && !visible(id,state->attack)))
-                state->attack=t->automatic=0;
+        if (state->attack && alive(state->attack)) {
+            bool pursuing=t->opponent==state->attack && t->hostile;
+            if ((pursuing && (!hostile(id,state->attack) || worldDistance(position(id),position(state->attack))>35)) ||
+                !worldCanEngage(id,state->attack)) {
+                state->attack=t->automatic=t->requested=0;
+                clearRoundAction(state);
+            }
         }
         if (!state->attack && !ally && !state->fake && !state->noCommand && !worldFrozen() && !world.inDialog) {
             uint32_t target=(world.objects[id].flags&WF_PERCEIVED) ? closestParty(id) : 0;
@@ -923,10 +929,12 @@ static void advance(uint32_t id,float dt) {
     }
     if (t->phase==1 && time>=contact*.6f) {
         if (t->ranged) {
-            sound(t->order.move==POWER ? "cb_sh_pwrblast1" : "cb_sh_blast1");
+            if (worldCombatSight(actor->pos,approach(actor->pos,victim))) {
+                sound(t->order.move==POWER ? "cb_sh_pwrblast1" : "cb_sh_blast1");
 #ifdef __3DS__
-            castShot(id,target,contact*.4f,membersInParty(id) ? 0x54dfffff : 0xff4840ff);
+                castShot(id,target,contact*.4f,membersInParty(id) ? 0x54dfffff : 0xff4840ff);
 #endif
+            }
         } else {
             const WorldObject *it=worldGet(membersSlot(id,RIGHT));
             sound(rules.sound[weapon(it)->material][t->index%3]);
@@ -935,7 +943,7 @@ static void advance(uint32_t id,float dt) {
     }
     if (t->phase==2 && time>=contact) {
         t->phase=3;
-        if (d<=t->reach+.25f && (!hooks.sight || hooks.sight(actor->pos,approach(actor->pos,victim)))) strike(id,t);
+        if (d<=t->reach+.25f && worldCombatSight(actor->pos,approach(actor->pos,victim))) strike(id,t);
     }
     if (time<period) return;
     if (++t->index<t->swings) { t->phase=0; return; }

@@ -122,7 +122,11 @@ static void demo(bool attack) {
     chooseText("Explosion?");
     chooseText("Hang on");
     assert(!conversation);
+    // The local marks the in-person meeting. The shipped radio actor
+    // otherwise remains on the other side of the mine, outside attack range.
     worldSetLocal(atton,36,true,1);
+    worldGet(atton)->pos=position(worldPC());
+    worldGet(atton)->pos.x+=1;
     startTalk("Atton","attondem");
     interaction=(Request){0};
     int alignment=worldGet(worldPC())->alignment;

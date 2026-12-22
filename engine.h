@@ -8,6 +8,7 @@
 
 #define RAD (3.14159265359f/180.0f)
 #define DOOR_CLEARANCE .33f
+#define ENCOUNTER_RANGE 12.0f
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define COPY(dest,src) worldCopy(dest,sizeof(dest),src)
 static inline void worldCopy(char *dest,size_t bytes,const char *src) {
@@ -96,6 +97,14 @@ void worldBegin(uint32_t actor,uint32_t target,const char *ref,int mode);
 void worldWalk(uint32_t actor,WorldPos dest,float distance);
 void worldCrossings(uint32_t actor,WorldPos before);
 uint32_t worldBlocking(WorldPos a,WorldPos b);
+static inline bool worldCombatSight(WorldPos a,WorldPos b) {
+    return hooks.sight ? hooks.sight(a,b) : !worldBlocking(a,b);
+}
+static inline bool partySide(uint32_t id) {
+    if (id>=W_PUP && id<W_FIRST) return world.puppets[id-W_PUP]==id && membersInParty(world.puppetOwner[id-W_PUP]);
+    return membersInParty(id);
+}
+bool worldCanEngage(uint32_t attacker,uint32_t target);
 bool navWorldSight(WorldPos a,WorldPos b);
 bool navWorldMove(uint32_t id,WorldPos *at,WorldPos to,float distance);
 uint32_t worldTarget(uint32_t selected,bool next);

@@ -112,7 +112,10 @@ static bool perform(Command *q,float dt) {
         // without changing their locked state or recursively firing OnFail.
         case 43: case 44: worldDoorState(q->target,q->action==43,id); break;
         case 48: case 234: case 501: case 502:
-            if (!q->started) q->remaining=effectsCommand(id,q->action,q->target,q->pos,q->param);
+            if (!q->started) {
+                if (q->action==48 && !worldCanEngage(id,q->target)) break;
+                q->remaining=effectsCommand(id,q->action,q->target,q->pos,q->param);
+            }
             return (q->remaining-=dt)<=0;
         case 167: case 730: case 843:
             area.actors[id].follow=q->target;
