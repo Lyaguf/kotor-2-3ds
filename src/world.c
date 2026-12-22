@@ -15,7 +15,7 @@ static int depth;
 static uint32_t caller;
 static const char *running="";
 
-typedef struct { const PlotResource *key; void *bytes; uint32_t access; } Cache;
+typedef struct { const PlotResource *key; void *bytes; uint32_t access, users; } Cache;
 static Cache cache[64];
 static uint32_t counter,resident;
 
@@ -329,15 +329,15 @@ bool worldScript(const char *ref,uint32_t self,int var,int *result) {
         if (!bytes || !f || !fread(bytes,r->size,1,f)) {
             free(bytes); worldFault("script I/O",ref,r->size); return false;
         }
-        // Never evict code used by an outer invocation.
+        // Heartbeats call the AI through another script. Even when the cache
+        // is full, evict cold code rather than rereading it for every NPC.
         for (unsigned i=0;i<COUNT(cache);++i) if (!cache[i].key) { slot=cache+i; break; }
-        if (!depth) {
-            while (!slot || resident+r->size>1024*1024) {
-                Cache *old=NULL;
-                for (unsigned i=0;i<COUNT(cache);++i) if (cache[i].key && (!old || cache[i].access<old->access)) old=cache+i;
-                if (!old) break;
-                resident-=old->key->size; free(old->bytes); *old=(Cache){0}; slot=old;
-            }
+        while (!slot || resident+r->size>1024*1024) {
+            Cache *old=NULL;
+            for (unsigned i=0;i<COUNT(cache);++i)
+                if (cache[i].key && !cache[i].users && (!old || cache[i].access<old->access)) old=cache+i;
+            if (!old) break;
+            resident-=old->key->size; free(old->bytes); *old=(Cache){0}; slot=old;
         }
         if (!slot) {
             bool ok=execute(self,r->name,bytes,r->size,NULL,var,result);
@@ -346,7 +346,10 @@ bool worldScript(const char *ref,uint32_t self,int var,int *result) {
         slot->key=r; slot->bytes=bytes; resident+=r->size;
     }
     slot->access=++counter;
-    return execute(self,r->name,slot->bytes,r->size,NULL,var,result);
+    ++slot->users;
+    bool ok=execute(self,r->name,slot->bytes,r->size,NULL,var,result);
+    --slot->users;
+    return ok;
 }
 bool worldResume(uint32_t self,NcsClosure *closure) { return execute(self,"delayed",NULL,0,closure,0,NULL); }
 bool worldTalkScript(void *ctx,const char *ref,const int32_t params[5],const char *str,bool condition) {

@@ -39,7 +39,9 @@ def fixture(folder, runner):
     groups = [
         {'line': recording(0, range(5000), voice_header), 'robot2': recording(0, [77]),
          'theme': recording(0, [125])},
-        {'hit': recording(1, [90, 91], sound_header), 'alarm': recording(1, [60, 61])},
+        {'hit': recording(1, [90, 91], sound_header), 'alarm': recording(1, [60, 61]),
+         'burst': recording(1, range(4999)),
+         **{f'impact{i}': recording(1, [i+10, i+11]) for i in range(16)}},
         {'theme': recording(2, [10, 20, 30]), 'night': recording(2, [40]),
          'battle': recording(2, [50]), 'finish': recording(2, [80]*32)},
     ]

@@ -1,5 +1,6 @@
 #undef NDEBUG
 #include "soundtrack.h"
+#include "soundtrack_mix.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,16 @@ static uint32_t pull(unsigned channel, unsigned frames) {
 }
 
 static void exercise(void) {
+    // A peak on music, speech and four shots must fit into signed PCM even
+    // on the first frame. When the burst ends, avoid a one-frame gain jump.
+    float total = soundtrackMusicGain(1) + .8f + 3*soundtrackEffectGain("cb_sh_blast1")
+                + soundtrackEffectGain("v_drdexpld_01");
+    float scale = soundtrackScale(1, total);
+    assert(total * scale < 1.f && total * scale > .8f);
+    float release = soundtrackScale(scale, .4f);
+    assert(release > scale && release < 1.f);
+    for (int i = 0; i < 60; ++i) release = soundtrackScale(release, .4f);
+    assert(release == 1.f);
     assert(soundtrackAreaTrack("DeCk", false, false) == 0);
     assert(soundtrackAreaTrack("deck", false, true) == 1);
     assert(soundtrackAreaTrack("deck", true, false) == 2);
@@ -75,6 +86,20 @@ static void exercise(void) {
     soundtrackArea("elsewhere", false, false);
     assert(!soundtrackPlay("machine"));
     assert(pull(5, 1) == 1 && pcm[0] == 2);
+    soundtrackStop(SOUND_EFFECTS);
+    assert(soundtrackPlay("burst") && pull(6, 4096) == 4096 && pcm[4095] == 4095);
+    soundtrackUpdate();
+    assert(soundtrackPlay("burst") && pull(7, 3) == 3 && pcm[2] == 2);
+    // Rotate other effects through the voice fallback without cutting off
+    // either shot, including one paused between high and low ADPCM nibbles.
+    for (int i = 0; i < 16; ++i) {
+        char name[16];
+        snprintf(name, sizeof(name), "impact%d", i);
+        assert(soundtrackVoice(name) && pull(5, 1) == 1 && pcm[0] == i+10);
+    }
+    assert(pull(6, 4096) == 903 && pcm[0] == 4096 && pcm[902] == 4998);
+    assert(pull(7, 4096) == 4096 && pcm[0] == 3 && pcm[4095] == 4098);
+    assert(pull(7, 4096) == 900 && pcm[899] == 4998);
     soundtrackStop(SOUND_ALL);
     assert(!pull(5, 1));
 }

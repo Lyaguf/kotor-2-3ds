@@ -199,7 +199,7 @@ static void startAudio(void) {
     ndspChnReset(CHANNEL);
     ndspChnSetFormat(CHANNEL,NDSP_FORMAT_STEREO_PCM16);
     ndspChnSetRate(CHANNEL,RATE);
-    float mix[12] = {1,1};
+    float mix[12] = {.85f,.85f};
     ndspChnSetMix(CHANNEL,mix);
     for (unsigned i = 0; i < player.loaded; ++i)
         ndspChnWaveBufAdd(CHANNEL,&player.waves[i]);

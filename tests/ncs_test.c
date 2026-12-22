@@ -248,6 +248,18 @@ static void edges(void) {
     spill[12]=sizeof(spill);
     assert(ncs_run(&host,spill,sizeof(spill),PC,40,&r) && r.value==1);
 
+    // Integer initializers must still stop at each instruction boundary.
+    uint8_t init[] = {'N','C','S',' ','V','1','.','0','B',0,0,0,37,
+                      2,3,4,3,255,255,255,249,1,1,255,255,255,248,0,4,27,0,255,255,255,252,32,0};
+    const uint32_t stops[] = {15,21,29,35};
+    for (unsigned i=0; i<4; ++i) {
+        assert(!ncs_run(&host, init, sizeof(init), PC, i+1, &r));
+        assert(r.steps == i+1 && r.pc == stops[i]);
+    }
+    assert(ncs_run(&host, init, sizeof(init), PC, 5, &r) && r.value == -7 && r.steps == 5);
+    init[26] = 252; // Copy to the temporary itself, leaving the global zero.
+    assert(ncs_run(&host, init, sizeof(init), PC, 5, &r) && r.value == 0);
+
     uint8_t loop[] = {'N','C','S',' ','V','1','.','0','B',0,0,0,19,29,0,0,0,0,0};
     assert(!ncs_run(&host, loop, sizeof(loop), 1, 37, &r));
     assert(r.steps == 37 && r.pc == 13 && r.error);

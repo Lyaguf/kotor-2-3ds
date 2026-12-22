@@ -1,4 +1,5 @@
 #include "soundtrack.h"
+#include "soundtrack_mix.h"
 #include "media.h"
 #ifdef BUNDLED_MEDIA
 #include <opus/opus.h>
@@ -27,6 +28,13 @@ enum { VOICE, EFFECT, MUSIC, KINDS, SHARD_BYTES = 512 << 20 };
 enum { SCORE, LINE, FX1, SLOTS = FX1 + 4, FIRST_CHANNEL = 4, BUFFERS = 3, FRAMES = 4096 };
 typedef struct { char magic[4]; uint32_t count[KINDS], areas, tracks, races, emotions, cues, sounds; } Header;
 typedef struct { char ref[20]; uint32_t part, offset, frames; } Clip;
+// Keep short, overlapping effects compressed. A miss reads no more than
+// the old three-buffer startup; a repeated shot requires no file access.
+typedef struct {
+    const Clip *clip;
+    unsigned users;
+    uint8_t data[2 + BUFFERS * FRAMES / 2];
+} Effect;
 typedef struct { char module[12]; uint32_t day, night, battle, delay, first, count; } Area;
 typedef struct { char ref[20]; uint32_t first, count, next; } Cue;
 typedef struct { char ref[20]; } Sample;
@@ -44,6 +52,7 @@ typedef struct {
 } Bank;
 typedef struct {
     FILE *file;
+    Effect *effect;
     Clip clip;
     uint32_t left, silence, delay;
     unsigned rate, channels;
@@ -58,11 +67,14 @@ typedef struct {
 #ifdef __3DS__
     ndspWaveBuf wave[BUFFERS];
     unsigned head;
+    float gain;
 #endif
 } Stream;
 
 static Bank english, alternate;
 static Stream streams[SLOTS];
+static Effect effects[12];
+static unsigned replaceEffect;
 static const Area *currentArea;
 static const Track *currentTrack;
 static unsigned nextEffect;
@@ -177,7 +189,15 @@ static const Clip *find(const Bank *bank, unsigned kind, const char *ref) {
     return lookup(ref, bank->clips[kind], bank->h.count[kind], sizeof(Clip));
 }
 
+static bool streaming(const Stream *s) {
+    return s->file || s->effect;
+}
+
 static void closeFile(Stream *s) {
+    if (s->effect) {
+        --s->effect->users;
+        s->effect = NULL;
+    }
     if (s->file) fclose(s->file);
 #ifdef BUNDLED_MEDIA
     if (s->decoder) opus_decoder_destroy(s->decoder);
@@ -230,6 +250,7 @@ bool soundtrackInit(void) {
 
 void soundtrackShutdown(void) {
     soundtrackStop(SOUND_ALL);
+    for (unsigned i = 0; i < sizeof(effects)/sizeof(*effects); ++i) effects[i].clip = NULL;
     currentArea = NULL;
     delayMs = 0;
     release(&alternate);
@@ -301,21 +322,25 @@ static unsigned decode(Stream *s, int16_t *pcm, unsigned frames) {
     // All channels are pumped serially on the main thread.
     static uint8_t input[FRAMES];
     unsigned ch = s->channels, done = 0;
-    if (s->left == s->clip.frames) {
-        if (fread(s->predictor, 2, ch, s->file) != ch) return 0;
+    unsigned consumed = s->clip.frames - s->left;
+    if (!consumed) {
+        if (s->effect) memcpy(s->predictor, s->effect->data, 2);
+        else if (fread(s->predictor, 2, ch, s->file) != ch) return 0;
         for (unsigned c = 0; c < ch; ++c) {
             s->step[c] = 0;
             *pcm++ = s->predictor[c];
         }
         ++done;
-    } else if (!((s->clip.frames - s->left) & 1)) {
+    } else if (!(consumed & 1)) {
         for (unsigned c = 0; c < ch; ++c) *pcm++ = expand(s, c, s->low[c]);
         ++done;
     }
     unsigned pairs = (frames - done + 1) / 2;
-    if (pairs && fread(input, ch, pairs, s->file) != pairs) return done;
+    const uint8_t *data = input;
+    if (s->effect) data = s->effect->data + 2 + consumed/2;
+    else if (pairs && fread(input, ch, pairs, s->file) != pairs) return done;
     for (unsigned i = 0; i < pairs; ++i) {
-        const uint8_t *p = input + i * ch;
+        const uint8_t *p = data + i * ch;
         for (unsigned c = 0; c < ch; ++c) *pcm++ = expand(s, c, p[c] >> 4);
         if (++done == frames) {
             for (unsigned c = 0; c < ch; ++c) s->low[c] = p[c] & 15;
@@ -330,7 +355,7 @@ static unsigned decode(Stream *s, int16_t *pcm, unsigned frames) {
 static uint32_t readFrames(Stream *s, int16_t *pcm, uint32_t frames) {
     uint32_t total = 0;
     size_t width = s->channels * sizeof(*pcm);
-    while (s->file && total < frames) {
+    while (streaming(s) && total < frames) {
         uint32_t n = frames - total;
         if (s->silence) {
             if (n > s->silence) n = s->silence;
@@ -371,16 +396,31 @@ void soundtrackPause(bool paused) {
         if (streams[slot].rate) ndspChnSetPaused(FIRST_CHANNEL + slot, paused);
 }
 
-static void mix(unsigned slot) {
-    float gain = slot == SCORE ? .55f * volume : slot == LINE ? 1.f : .75f;
-    if (slot >= FX1 && !strncmp(streams[slot].clip.ref, "cb_", 3)) gain = .5f;
-    float levels[12] = {gain, gain};
-    ndspChnSetMix(FIRST_CHANNEL + slot, levels);
+static void mix(bool changed) {
+    static float scale = 1.f;
+    float total = 0;
+    for (unsigned i = 0; i < SLOTS; ++i) total += streams[i].gain;
+    float next = total ? soundtrackScale(scale, total) : 1.f;
+    if (!changed && next == scale) return;
+    scale = next;
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        if (!streams[i].rate) continue;
+        float gain = streams[i].gain * scale;
+        float levels[12] = {gain, gain};
+        ndspChnSetMix(FIRST_CHANNEL + i, levels);
+    }
 }
 
 static void pump(unsigned slot) {
     Stream *s = &streams[slot];
-    for (unsigned i = 0; s->file && i < BUFFERS; ++i) {
+    // A single ADPCM buffer covers at least 128 ms. Prime the other two
+    // on subsequent frames instead of decoding three for every simultaneous
+    // shot. Opus buffers last just 40 ms, so allow one extra for headroom.
+    unsigned budget = 1;
+#ifdef BUNDLED_MEDIA
+    if (s->decoder) budget = 2;
+#endif
+    for (unsigned i = 0; streaming(s) && i < budget; ++i) {
         ndspWaveBuf *buf = s->wave + s->head;
         if (buf->status != NDSP_WBUF_FREE && buf->status != NDSP_WBUF_DONE) break;
         int16_t *pcm = samples + (slot * BUFFERS + s->head) * FRAMES * 2;
@@ -413,7 +453,7 @@ uint32_t soundtrackRead(unsigned channel, int16_t *pcm, uint32_t frames,
 
 static bool busy(unsigned slot) {
     Stream *s = &streams[slot];
-    if (s->file) return true;
+    if (streaming(s)) return true;
 #ifdef __3DS__
     for (unsigned i = 0; i < BUFFERS; ++i)
         if (s->wave[i].status == NDSP_WBUF_PLAYING || s->wave[i].status == NDSP_WBUF_QUEUED) return true;
@@ -430,12 +470,18 @@ void soundtrackUpdate(void) {
 #endif
         if (!busy(slot)) stop(slot);
     }
+#ifdef __3DS__
+    mix(false);
+#endif
 }
 
 void soundtrackVolume(float value) {
     volume = value < 0.f ? 0.f : value > 1.f ? 1.f : value;
 #ifdef __3DS__
-    if (samples) mix(SCORE);
+    if (streams[SCORE].rate) {
+        streams[SCORE].gain = soundtrackMusicGain(volume);
+        mix(true);
+    }
 #endif
 }
 
@@ -448,22 +494,47 @@ void soundtrackDelay(uint32_t ms) {
     if (currentTrack && !currentTrack->stinger[0]) streams[SCORE].delay = musicFrames(ms);
 }
 
+static Effect *effectSlot(const Clip *clip) {
+    const unsigned count = sizeof(effects)/sizeof(*effects);
+    for (unsigned i = 0; i < count; ++i)
+        if (effects[i].clip == clip) return &effects[i];
+    // More cache entries than playback channels: at least one is unpinned.
+    while (effects[replaceEffect].users) replaceEffect = (replaceEffect + 1) % count;
+    Effect *entry = &effects[replaceEffect];
+    replaceEffect = (replaceEffect + 1) % count;
+    return entry;
+}
+
 static uint32_t start(unsigned slot, const Bank *bank, unsigned kind, const Clip *clip,
                       uint32_t delay, uint32_t intro) {
     if (!clip) return 0;
-    char path[sizeof(SOUNDTRACK_ROOT MEDIA_ROOT "audio/en.000")];
-    snprintf(path, sizeof(path), "%s/%s.%03u", audioRoot(bank), bank->language, (unsigned)clip->part);
-    FILE *file = fopen(path, "rb");
-    if (!file) return 0;
     unsigned channels = kind == MUSIC ? 2 : 1;
-    uint32_t end = clip->offset + clipBytes(bank, kind, clip->frames);
-    if (fseek(file, 0, SEEK_END) || ftell(file) < (long)end || fseek(file, clip->offset, SEEK_SET)) {
-        fclose(file);
-        return 0;
+    uint32_t bytes = clipBytes(bank, kind, clip->frames);
+    Effect *cached = kind == EFFECT && bytes <= sizeof(effects[0].data) ? effectSlot(clip) : NULL;
+    FILE *file = NULL;
+    if (!cached || cached->clip != clip) {
+        char path[sizeof(SOUNDTRACK_ROOT MEDIA_ROOT "audio/en.000")];
+        snprintf(path, sizeof(path), "%s/%s.%03u", audioRoot(bank), bank->language, (unsigned)clip->part);
+        file = fopen(path, "rb");
+        if (!file) return 0;
+        if (cached) {
+            cached->clip = NULL;
+            bool ok = !fseek(file, clip->offset, SEEK_SET) && fread(cached->data, bytes, 1, file);
+            fclose(file);
+            if (!ok) return 0;
+            file = NULL;
+            cached->clip = clip;
+        } else if (fseek(file, 0, SEEK_END) || ftell(file) < (long)(clip->offset + bytes) ||
+                   fseek(file, clip->offset, SEEK_SET)) {
+            fclose(file);
+            return 0;
+        }
     }
     stop(slot);
     Stream *s = &streams[slot];
     s->file = file;
+    s->effect = cached;
+    if (cached) ++cached->users;
     s->clip = *clip;
     s->left = clip->frames;
     s->rate = kind == MUSIC ? MUSIC_RATE : 22050;
@@ -487,7 +558,8 @@ static uint32_t start(unsigned slot, const Bank *bank, unsigned kind, const Clip
     unsigned channel = FIRST_CHANNEL + slot;
     ndspChnSetFormat(channel, channels == 2 ? NDSP_FORMAT_STEREO_PCM16 : NDSP_FORMAT_MONO_PCM16);
     ndspChnSetRate(channel, s->rate);
-    mix(slot);
+    s->gain = slot == SCORE ? soundtrackMusicGain(volume) : slot == LINE ? .8f : soundtrackEffectGain(clip->ref);
+    mix(true);
     pump(slot);
 #endif
     return ((uint64_t)clip->frames * 1000 + s->rate - 1) / s->rate;

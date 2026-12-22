@@ -9,6 +9,9 @@
 // crossing: decks can overlap, and nearby faces need not be connected.
 #define EPS 0.00001f
 #define ROUTES 8
+#define BLOCK_FACES 16
+
+typedef struct { Vec2 low, high; } Bounds;
 
 typedef struct {
     float inverseArea;
@@ -25,6 +28,7 @@ typedef struct {
 } Route;
 
 static Face *faces;
+static Bounds *blocks;
 static Route routes[ROUTES];
 static int replace, recent;
 
@@ -52,6 +56,8 @@ static Location ground(int i, Vec2 p) {
 void navClose(void) {
     free(faces);
     faces = NULL;
+    free(blocks);
+    blocks = NULL;
     for (int i = 0; i < ROUTES; ++i) {
         free(routes[i].queue);
         routes[i] = (Route){.goal = -1};
@@ -64,6 +70,13 @@ bool navOpen(void) {
     if (!sector.cells || sector.count <= 0) return false;
     faces = calloc(sector.count, sizeof(*faces));
     if (!faces) return false;
+    // Floor faces arrive grouped by room. Index contiguous runs so the
+    // nearest-face tie order stays identical across decks and shared edges.
+    blocks = malloc(((sector.count + BLOCK_FACES-1) / BLOCK_FACES) * sizeof(*blocks));
+    if (!blocks) {
+        navClose();
+        return false;
+    }
     for (int i = 0; i < ROUTES; ++i) {
         Route *r = &routes[i];
         r->queue = malloc(sector.count * (sizeof(*r->queue) + sizeof(*r->exit)));
@@ -87,6 +100,14 @@ bool navOpen(void) {
         }
         faces[i].low = low;
         faces[i].high = high;
+        Bounds *b = &blocks[i/BLOCK_FACES];
+        if (i % BLOCK_FACES == 0) *b = (Bounds){low,high};
+        else {
+            if (low.x < b->low.x) b->low.x = low.x;
+            if (low.y < b->low.y) b->low.y = low.y;
+            if (high.x > b->high.x) b->high.x = high.x;
+            if (high.y > b->high.y) b->high.y = high.y;
+        }
     }
     int *queue = routes[0].queue, component = 0;
     for (int i = 0; i < sector.count; ++i) {
@@ -120,6 +141,16 @@ Location navLocate(Point position) {
     // A repeated camera/actor lookup normally lands on the previous face.
     // Its distance also bounds the search for a nearer deck or room.
     for (int n = 0; n < sector.count; ++n) {
+        // Face zero trades places with recent. Neither swapped block can
+        // be rejected on the basis of its original bounds alone.
+        if (n && !(n % BLOCK_FACES) && n/BLOCK_FACES != recent/BLOCK_FACES) {
+            const Bounds *b = &blocks[n/BLOCK_FACES];
+            if (p.x+radius < b->low.x || p.x-radius > b->high.x ||
+                p.y+radius < b->low.y || p.y-radius > b->high.y) {
+                n += BLOCK_FACES-1;
+                continue;
+            }
+        }
         int i = n == 0 ? recent : n == recent ? 0 : n;
         const Face *f = &faces[i];
         if (p.x+radius < f->low.x || p.x-radius > f->high.x ||
