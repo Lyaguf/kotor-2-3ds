@@ -55,15 +55,21 @@ static void exercise(void) {
     assert(soundtrackVoice("line") == 227 && pull(5, 2) == 2 && pcm[1] == 1);
     assert(soundtrackLanguage("en"));
 
+    soundtrackStop(SOUND_EFFECTS);
     assert(soundtrackPlay("Hit") == 1);
+    assert(soundtrackPlay("hit") == 1); // Same tick: no double-amplitude copy.
+    assert(pull(6, 1) == 1 && pcm[0] == 90 && !pull(7, 1));
     assert(soundtrackPlay("alarm") == 1);
-    assert(pull(7, 1) == 1 && pcm[0] == 90);
-    assert(pull(6, 1) == 1 && pcm[0] == 60);
-    assert(soundtrackPlay("theme") == 1); // Steal the oldest effect, not the voice.
-    assert(pull(7, 1) == 1 && channels == 2 && pcm[0] == 10);
+    soundtrackUpdate();
+    assert(soundtrackPlay("hit") == 1); // A later shot overlaps the earlier tail.
+    assert(soundtrackPlay("theme") == 1);
+    assert(pull(6, 1) == 1 && pcm[0] == 91);
+    assert(pull(7, 1) == 1 && pcm[0] == 60);
+    assert(pull(8, 1) == 1 && pcm[0] == 90);
+    assert(pull(9, 1) == 1 && channels == 2 && pcm[0] == 10);
     assert(!soundtrackPlay("not-there"));
     soundtrackStop(SOUND_EFFECTS);
-    assert(!pull(6, 1) && !pull(7, 1));
+    for (unsigned i = 6; i <= 9; ++i) assert(!pull(i, 1));
     assert(soundtrackPlay("Machine") == 1 && pull(6, 1) == 1 && pcm[0] == 60);
     assert(soundtrackPlay("machine") == 1 && pull(7, 1) == 1 && pcm[0] == 90);
     soundtrackArea("elsewhere", false, false);
@@ -113,7 +119,7 @@ static void campaign(void) {
         while (left) {
             unsigned n = left < 4096 ? left : 4096;
             unsigned got = pull(channel, n);
-            if (!got && channel == 6) got = pull(++channel, n);
+            while (!got && channel >= 6 && channel < 9) got = pull(++channel, n);
             assert(got == n && channels == width && rate == hz);
             sum=checksum(sum,(const uint8_t *)pcm,n*width*sizeof(*pcm));
             left -= n;

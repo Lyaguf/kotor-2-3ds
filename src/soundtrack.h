@@ -30,7 +30,7 @@ void soundtrackDelay(uint32_t ms); // between background repeats, reset on modul
 
 #ifndef __3DS__
 // Host audio backends pull PCM from the same streams instead of the NDSP queue.
-// Channels 4..7, signed interleaved samples, at most two samples per frame.
+// Channels 4..9 (music, voice, four effects), signed interleaved samples, at most two samples per frame.
 uint32_t soundtrackRead(unsigned channel, int16_t *pcm, uint32_t frames,
                         unsigned *rate, unsigned *channels);
 #endif

@@ -196,11 +196,20 @@ static void spawnScaling(void) {
     skirmishBalance(foe);
     assert(o->maxHP==hp && o->level==level);
 }
-static void rangedRound(void) {
+static int shots, impacts;
+static void heard(int event,int row,const char *ref) {
+    assert(event==413 && row==0);
+    if (!strcmp(ref,"cb_sh_blast1")) ++shots;
+    if (!strcmp(ref,"cb_ht_blastmetal")) ++impacts;
+}
+static void rangedRound(bool droid) {
     reset();
     uint32_t pc=worldPC(),foe=actor(1,14);
-    uint32_t gun=worldSpawn("w_blaste_01",W_ITEM,position(pc),pc,1);
+    uint32_t gun=worldSpawn(droid ? "mininglaser" : "w_blaste_01",W_ITEM,position(pc),pc,1);
     world.objects[gun].slot=RIGHT;
+    if (droid) world.objects[pc].race=world.objects[foe].race=5;
+    shots=impacts=0;
+    hooks.audio=heard;
     world.objects[pc].stats[1]=50;
     world.objects[pc].feats[0]|=1u<<30;
     area.actors[foe].noCommand=true;
@@ -208,8 +217,9 @@ static void rangedRound(void) {
     assert(enqueue(pc,(Order){.target=foe,.move=RAPID,.rank=1}));
     fight.pause=false;
     step(10);
-    assert(world.objects[foe].hp==50);
+    assert(world.objects[foe].hp==50 && shots==1 && !impacts);
     step(44);
+    assert(shots==2 && (droid ? impacts>0 : impacts==0));
     assert(position(pc).x==0 && world.objects[foe].hp<50 && world.lastWeapon==gun);
     assert(tracks[pc].swings==2 && !fight.plan[pc].count);
     world.combat=false;
@@ -225,7 +235,8 @@ int main(int argc,char **argv) {
     // 3C-FD and Mira share party slot 7, but never a portrait.
     const uint16_t *droid=skirmishPortrait(57), *mira=skirmishPortrait(456);
     assert(droid && mira && memcmp(droid,mira,32*32*sizeof(*droid)));
-    recovery(); encounter(); miningLaser(); opponents(); scriptOrder(); scriptedParty(); rangedRound(); bash(); spawnScaling();
+    recovery(); encounter(); miningLaser(); opponents(); scriptOrder(); scriptedParty();
+    rangedRound(false); rangedRound(true); bash(); spawnScaling();
     skirmishExit(); worldExit(); plotFree(); fclose(f);
     return 0;
 }
