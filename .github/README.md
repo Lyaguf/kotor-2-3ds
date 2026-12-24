@@ -4,6 +4,8 @@
 
 # KOTOR II for New Nintendo 3DS
 
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/4280-star-wars-knights-of-the-old-republic-ii-the-sith-lords/)
+
 Deckwalk is an unofficial port of *Star Wars: Knights of the Old Republic II – The Sith Lords* for **New 3DS, New 3DS XL and New 2DS XL**. Play the English PC campaign with or without The Sith Lords Restored Content Mod (TSLRCM).
 
 **[Download CIA](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk.cia)** · **[Scan QR code](https://github.com/Lyaguf/kotor-2-3ds/releases/latest)** · [Report a bug](https://github.com/Lyaguf/kotor-2-3ds/issues/new)
