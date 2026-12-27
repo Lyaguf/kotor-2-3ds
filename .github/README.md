@@ -8,7 +8,7 @@
 
 Deckwalk is an unofficial port of *Star Wars: Knights of the Old Republic II – The Sith Lords* for **New 3DS, New 3DS XL and New 2DS XL**. Play the English PC campaign with or without The Sith Lords Restored Content Mod (TSLRCM).
 
-**[Download CIA](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk.cia)** · **[Scan QR code](https://github.com/Lyaguf/kotor-2-3ds/releases/latest)** · [Report a bug](https://github.com/Lyaguf/kotor-2-3ds/issues/new)
+**[First install](#installation)** · **[Update only](#updating-deckwalk)** · [QR codes](https://github.com/Lyaguf/kotor-2-3ds/releases/latest) · [Report a bug](https://github.com/Lyaguf/kotor-2-3ds/issues/new)
 
 > The CIA installs the engine, not the game. You'll need your own English PC copy of KOTOR II to prepare the SD card. You don't need to compile anything.
 
@@ -85,9 +85,16 @@ SD:/3ds/
 
 ### 3. Install Deckwalk
 
-Open **FBI → Remote Install → Scan QR Code** and scan the image on the [release page](https://github.com/Lyaguf/kotor-2-3ds/releases/latest). Alternatively, copy `Deckwalk.cia` to your SD card and install it with FBI. Launch **Deckwalk** from the HOME Menu.
+Open **FBI → Remote Install → Scan QR Code** and scan the **First install** QR on the [release page](https://github.com/Lyaguf/kotor-2-3ds/releases/latest). Alternatively, copy [Deckwalk.cia](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk.cia) to your SD card and install it with FBI. Launch **Deckwalk** from the HOME Menu. The installer already includes the latest engine.
 
-**Updating?** Back up `SD:/3ds/Deckwalk/` first. Keep the same game and mod versions for existing saves. The engine still reads the previous `scene.bin`. To save space, install the new engine first, then run the matching converter and replace only `scene.bin`. You don't need to copy the audio or movies again.
+## Updating Deckwalk
+
+Keep Deckwalk installed. Back up `SD:/3ds/Deckwalk/` first. The update uses your existing game files, TSLRCM, language packs and saves. **Do not rerun `prepare.cmd`** or download the source archive.
+
+- **On the console:** In FBI, scan the **Update** QR on the [latest release](https://github.com/Lyaguf/kotor-2-3ds/releases/latest).
+- **On a computer:** Download [Deckwalk-Update.cia](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/Deckwalk-Update.cia) or keep [update.py](https://github.com/Lyaguf/kotor-2-3ds/releases/latest/download/update.py) and run `python update.py` each time. It checks GitHub's SHA-256 and saves just the latest update beside the script. To save directly to a mounted SD card, run `python update.py E:\\` with your drive letter. Python 3.10+ is enough; no converter packages are needed.
+
+Install **Deckwalk-Update.cia** with FBI and launch the original HOME icon. Updates are cumulative. Keep using the update CIA for later releases: reinstalling the base CIA alone can leave an older update active. This update is for **Deckwalk** only, not EbonHawk or the `.3dsx` build.
 
 ## Controls
 
@@ -130,9 +137,9 @@ python tools\soundtrack.py --voice-source "D:\Russian\StreamVoice" --language ru
 
 The 3DS engine and shader live in `src/`, PC data converters in `tools/`, and CIA packaging in `packaging/`. Native test drivers and their Python runners are in `tests/`.
 
-Install Python 3.10+, Docker with Linux containers, [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Put both packaging tools on your PATH, then run `python packaging/release.py` from the repository root. The output is `build/Deckwalk.cia`. Building the engine does not require game files.
+Install Python 3.10+, Docker with Linux containers, [bannertool 1.2.3](https://github.com/carstene1ns/3ds-bannertool/releases/tag/1.2.3) and [makerom 0.19](https://github.com/3DSGuy/Project_CTR/releases/tag/makerom-v0.19.0). Put both packaging tools on your PATH, then run `python packaging/release.py` from the repository root. The outputs are `build/Deckwalk.cia` and `build/Deckwalk-Update.cia`. Building the engine does not require game files.
 
-Merges to `main` build the engine without publishing. To release it, open [Actions → Publish Deckwalk](https://github.com/Lyaguf/kotor-2-3ds/actions/workflows/release.yml), select **Run workflow**, choose `main`, check **Publish a new release**, and click **Run workflow**. GitHub tags the selected commit with the next available version and publishes `Deckwalk.cia` and its QR code. Leave the box unchecked for a test build.
+Merges to `main` build the engine without publishing. To release it, open [Actions → Publish Deckwalk](https://github.com/Lyaguf/kotor-2-3ds/actions/workflows/release.yml), select **Run workflow**, choose `main`, check **Publish a new release**, and click **Run workflow**. GitHub tags the selected commit with the next available version and publishes both CIAs, their QR codes, `update.py` and checksums. Leave the box unchecked for a test build.
 
 Maintainers can also push a `vMAJOR.0.PATCH` tag. The version must be at least `VERSION` in `packaging/release.py`. After patch 15, the next version is the next major with patch 0.
 

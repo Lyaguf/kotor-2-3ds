@@ -7,7 +7,7 @@ import re
 import shutil
 import sys
 
-VERSION = (1, 0, 10)
+VERSION = (1, 0, 12)
 IMAGE = 'devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5'
 
 def version(tag):
@@ -59,15 +59,30 @@ command('bannertool', 'makesmdh', '-s', 'Deckwalk', '-l', 'Deckwalk - RPG Engine
 command('bannertool', 'makebanner', '-i', 'menu/deck-banner.png', '-a', 'menu/chime.wav',
         '-o', 'build/deck.bnr')
 command('docker', 'run', '--rm', '-v', f'{Path.cwd()}:/project', '-w', '/project', IMAGE, 'make', 'public')
-command('makerom', '-f', 'cia', '-o', 'build/Deckwalk.cia', '-rsf', 'packaging/EbonHawk.rsf',
-        '-DROMFS=build/deck-romfs', '-DAPPNAME=Deckwalk', '-DPRODUCT=CTR-H-DKWK', '-DID=0xEB022',
-        '-elf', 'build/Deckwalk.elf', '-icon', 'build/deck.smdh', '-banner', 'build/deck.bnr',
-        '-ver', str(major * 1024 + patch))
+number = major * 1024 + patch
+program = ('-DAPPNAME=Deckwalk', '-DPRODUCT=CTR-H-DKWK', '-DID=0xEB022',
+           '-elf', 'build/Deckwalk.elf', '-ver', str(number))
+base = Path('packaging/EbonHawk.rsf')
+command('makerom', '-f', 'cia', '-o', 'build/Deckwalk.cia', '-rsf', base,
+        '-DROMFS=build/deck-romfs', '-icon', 'build/deck.smdh', '-banner', 'build/deck.bnr', *program)
+
+# A 0004000E update keeps the installed 00040000 application, including its
+# shader, notices and HOME Menu assets. Never stage a game's RomFS here.
+spec = base.read_text()
+category = '  Category: Application\n'
+romfs = 'RomFs:\n  RootPath: "$(ROMFS)"\n'
+if any(spec.count(field) != 1 for field in (category, romfs, 'RemasterVersion: 0')):
+    raise SystemExit('Unexpected base title layout; cannot safely create the update')
+update = Path('build/deck-update.rsf')
+update.write_text(spec.replace(category, '  Category: Patch\n  TargetCategory: Application\n')
+                  .replace(romfs, '').replace('RemasterVersion: 0', f'RemasterVersion: {number}'))
+command('makerom', '-f', 'cia', '-o', 'build/Deckwalk-Update.cia', '-rsf', update, *program)
 
 files = {
     '3ds/Deckwalk/Deckwalk.3dsx': 'build/Deckwalk.3dsx',
     'cias/Deckwalk.cia': 'build/Deckwalk.cia',
     'prepare.cmd': 'prepare.cmd',
+    'update.py': 'packaging/update.py',
     'README.md': '.github/README.md',
     **{p.as_posix(): p for p in notices},
 }

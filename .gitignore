@@ -15,6 +15,7 @@
 !/packaging/
 /packaging/*
 !/packaging/release.py
+!/packaging/update.py
 !/packaging/EbonHawk.rsf
 !/Makefile
 !/build.cmd
