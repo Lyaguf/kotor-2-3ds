@@ -61,6 +61,11 @@ void worldVisual(uint32_t id,WorldPos pos,int vfx,float duration) {
     assert(id==W_INVALID || worldGet(id));
     lastVFX=vfx; visuals++;
 }
+static struct { uint32_t source,target; int node,vfx; float duration; } beam;
+void worldBeam(uint32_t source,int node,uint32_t target,WorldPos pos,int vfx,float duration) {
+    (void)pos;
+    beam.source=source; beam.target=target; beam.node=node; beam.vfx=vfx; beam.duration=duration;
+}
 void worldFeat(uint32_t actor,uint32_t target,int feat) { assert(actor==PC && target==TWIN); featured=feat; }
 void worldDestroy(uint32_t id) { objects[id].flags|=WF_DESTROYED; }
 bool worldEvent(uint32_t id,enum WorldEvent ev,uint32_t source) {
@@ -203,6 +208,15 @@ static void delayedEffect(void) {
     assert(!effectsHas(W_NPC,FX_MOVEMENT));
 }
 static void statuses(void) {
+    // Secondary droid arcs come from the first victim's chest, not OBJECT_SELF.
+    NcsValue arc=ACT(207,I(2028),O(TWIN),I(BODY_CHEST),I(0));
+    put(PC,ACT(199,arc,ACT(180,I(1021))),1);
+    assert(beam.source==TWIN && beam.node==BODY_CHEST && beam.target==PC);
+    assert(beam.vfx==2028 && beam.duration==1 && lastVFX==1021);
+    effectsTick(1);
+    put(TWIN,ACT(207,I(2066),O(PC),I(BODY_HAND),I(1)),1);
+    assert(beam.target==W_INVALID && beam.source==PC && beam.vfx==2066);
+    effectsTick(1);
     NcsValue stun=NOARGS(161),vfx=ACT(180,I(1040));
     NcsValue link=ACT(199,stun,vfx);
     put(TWIN,ACT(273,I(12)),-1);

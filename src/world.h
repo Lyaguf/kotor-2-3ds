@@ -84,6 +84,8 @@ int worldPlotXP(const char *plot);
 int worldSpellCost(uint32_t caster, int spell);
 void worldAttack(uint32_t attacker, uint32_t target);
 void worldVisual(uint32_t target,WorldPos pos,int effect,float duration);
+enum { BODY_HAND, BODY_CHEST, BODY_HEAD, BODY_LEFT, BODY_RIGHT };
+void worldBeam(uint32_t source,int node,uint32_t target,WorldPos pos,int effect,float duration);
 void worldFeat(uint32_t actor,uint32_t target,int feat);
 bool worldMove(uint32_t actor,WorldPos *at,WorldPos to,float distance);
 void worldAction(uint32_t id, uint16_t action, uint32_t target, WorldPos pos, float seconds, int param);

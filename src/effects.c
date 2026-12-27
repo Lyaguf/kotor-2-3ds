@@ -683,13 +683,17 @@ static int applicability(uint32_t id,Effect *e) {
     if(typeOf(e)==FX_VISUAL || typeOf(e)==FX_BEAM) return VISUAL_ONLY;
     return blocked(id,&e->d)?ALL_BLOCKED:APPLICABLE;
 }
-static void visual(uint32_t target,WorldPos pos,int vfx,bool miss,float seconds) {
-    if(miss) {
+static void visual(uint32_t target,WorldPos pos,const Description *desc,float seconds) {
+    const int32_t *p=desc->p;
+    bool beam=desc->action==207;
+    if(p[beam?3:1]) {
         pos.x+=die(5)-3;
         pos.y+=die(5)-3;
         target=W_INVALID;
     }
-    worldVisual(target,pos,vfx,seconds);
+    // A chain can leave a previous victim, not the caster or the party leader.
+    if(beam) worldBeam(p[1],p[2],target,pos,p[0],seconds);
+    else worldVisual(target,pos,p[0],seconds);
 }
 static bool attach(uint32_t target,const Description *desc,const Effect *src,int duration,float seconds,
                    WorldPos at,uint32_t group) {
@@ -723,7 +727,7 @@ static bool attach(uint32_t target,const Description *desc,const Effect *src,int
         // requests a sonic effect at a spell target that a mine doesn't have.
         if (target==W_AREA && (n==3007 || n==1044) && worldGet(creator) &&
             (world.objects[creator].flags&WF_TRAP)) break;
-        visual(visualTarget,at,n,action==180?p[1]:p[3],seconds);
+        visual(visualTarget,at,desc,seconds);
         break;
     case 250:
         if(duration!=TEMP || seconds<=0) seconds=rules.poisons[n].seconds;
@@ -1080,8 +1084,14 @@ static bool cast(uint32_t caster,int spell,uint32_t target,WorldPos pos,uint32_t
     if(!instant) {
         const Talent *t=&rules.talents[0][spell];
         animate(caster,t->animation,t->castMS*0.001f);
-        int vfx=fake?castVisual(spell):0;
-        if(vfx) worldVisual(target,pos,vfx,t->castMS*0.001f);
+        if(fake) {
+            // Scripted ActionCastFakeSpell skips the impact script that creates the beam.
+            int vfx=castVisual(spell);
+            if(spell==43 || spell==35 || spell==25)
+                worldBeam(caster,spell==25?BODY_HEAD:BODY_HAND,target,pos,
+                          spell==43?2066:spell==35?2038:2061,1);
+            if(vfx) worldVisual(target,pos,vfx,t->castMS*0.001f);
+        }
     }
     if(fake) return true;
     forcePoints(caster,-cost);

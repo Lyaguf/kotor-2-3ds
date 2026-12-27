@@ -39,6 +39,7 @@ typedef struct {
     void (*feat)(uint32_t actor,uint32_t target,int feat);
     int (*journalXP)(const char *name,int stage);
     void (*effect)(uint32_t actor,WorldPos at,int effect,float duration);
+    void (*beam)(uint32_t source,int node,uint32_t target,WorldPos at,int effect,float duration);
     bool (*minigame)(uint16_t action,const NcsValue *args,NcsValue *result);
     void (*audio)(int action,int row,const char *name);
     void (*visual)(int action,const NcsValue *args);

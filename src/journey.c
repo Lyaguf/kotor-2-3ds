@@ -125,9 +125,12 @@ static void effect(uint32_t actor,WorldPos at,int id,float duration) {
         if (audioOn() && worldDistance(at,position(worldPC()))<24) soundtrackPlay(blast);
         return;
     }
-    if (worldGet(actor) && actor!=worldPC() && worldGet(worldPC())) {
-        castShot(worldPC(),actor,duration>0 && duration<1 ? duration : .33f,0xfffdcc77);
-    } else if (actor==worldPC() || worldDistance(at,position(worldPC()))<4) flash=.16f;
+    if (ordnanceImpact(actor,at,id)) return;
+    if (actor==worldPC() || worldDistance(at,position(worldPC()))<4) flash=.16f;
+}
+static void beam(uint32_t source,int node,uint32_t target,WorldPos at,int id,float duration) {
+    const char *clip=ordnanceBeam(source,node,target,at,id,duration);
+    if (clip && audioOn() && worldDistance(at,position(worldPC()))<24) soundtrackPlay(clip);
 }
 static uint32_t speak(const TalkInfo *info,const TalkNode *n) {
     choice=lineStart=0; speechRemainder=0; more=NULL;
@@ -180,7 +183,7 @@ static void entered(void) {
 }
 static void newWorld(void) {
     worldInit((WorldHooks){.animate=castAnimate,.audio=audio,.visual=visual,.effect=effect,.move=navWorldMove,.sight=navWorldSight,
-        .doorOpening=castDoorOpening,.kill=skirmishKill,.balance=skirmishBalance,.feat=skirmishFeat,
+        .beam=beam,.doorOpening=castDoorOpening,.kill=skirmishKill,.balance=skirmishBalance,.feat=skirmishFeat,
         .journalXP=logbookXP},(uint32_t)svcGetSystemTick());
     cinemaReset(); cinemaSight(navWorldSight);
     camera=(Camera){0};

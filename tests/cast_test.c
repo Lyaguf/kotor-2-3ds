@@ -41,10 +41,10 @@ static void walking(FILE *file) {
     advance(p,o);
     Sample anim=sample(&body,p,o,W_EXILE);
     assert(anim.clip && anim.clip->action==WALK && tracks(&body,&head,anim.clip));
-    pose(&body,anim,NULL);
+    pose(&body,anim,NULL,NULL);
     matchVertices(file,&body);
     Matrix hook=bank.pose[body.mesh->hook[0]];
-    pose(&head,anim,&hook);
+    pose(&head,anim,&hook,NULL);
     matchVertices(file,&head);
     world.clock+=.1f;
     o->pos.y+=.5f;
@@ -95,7 +95,7 @@ static void opening(uint32_t type, uint32_t appearance, int animation) {
     Rig r=model(p);
     Sample closed=sample(&r,p,o,W_FIRST);
     assert(closed.clip && closed.clip->action==CLOSED && tracks(&r,NULL,closed.clip));
-    pose(&r,closed,NULL);
+    pose(&r,closed,NULL,NULL);
     float (*rest)[3]=malloc(r.mesh->vertices*sizeof(*rest));
     assert(rest);
     for (uint32_t i=0; i<r.mesh->vertices; ++i) skinPoint(r.skin+i,rest[i]);
@@ -110,7 +110,7 @@ static void opening(uint32_t type, uint32_t appearance, int animation) {
     assert(!castDoorOpening(W_FIRST));
     Sample opened=sample(&r,p,o,W_FIRST);
     assert(opened.clip && opened.clip->action==OPENED && tracks(&r,NULL,opened.clip));
-    pose(&r,opened,NULL);
+    pose(&r,opened,NULL,NULL);
     float movement=0;
     for (uint32_t i=0; i<r.mesh->vertices; ++i) {
         float pos[3];
@@ -137,9 +137,42 @@ static void opening(uint32_t type, uint32_t appearance, int animation) {
 
 static float headHeight(const Rig *body,Sample s) {
     assert(s.clip && tracks(body,NULL,s.clip));
-    pose(body,s,NULL);
+    pose(body,s,NULL,NULL);
     assert(body->mesh->hook[0]<body->mesh->bones);
     return bank.pose[body->mesh->hook[0]].m[2][3];
+}
+
+static void channel(unsigned appearance) {
+    WorldObject *o=object+W_EXILE;
+    *o=(WorldObject){.type=W_CREATURE,.appearance=appearance};
+    Playback *p=state(W_EXILE,o);
+    Rig body=model(p);
+    world.combat=true;
+    castAnimate(W_EXILE,121,1,1.33f);
+    float start=world.clock;
+    unsigned head=body.mesh->hook[0],left=body.mesh->hook[2];
+    assert(head<body.mesh->bones && left<body.mesh->bones);
+    for (int frame=0;frame<80;frame++) {
+        world.clock=start+frame/60.f;
+        if (frame==27) castAnimate(W_EXILE,CAST_DODGE,1,0);
+        if (frame==42) castAnimate(W_EXILE,CAST_HIT,1,0);
+        Sample s=sample(&body,p,o,W_EXILE);
+        assert(s.clip && s.clip->action==121);
+        assert(bodyPose(&body,NULL,&s,p,W_EXILE));
+        // At both old loop seams the hand must remain forward, with the
+        // head at fighting height even when the caster is attacked.
+        if (frame>=21 && frame<=65) {
+            assert(bank.pose[left].m[1][3]>.55f);
+            assert(bank.pose[head].m[2][3]>1.20f);
+        }
+    }
+    world.clock=start+1.34f;
+    assert(sample(&body,p,o,W_EXILE).clip->action==19);
+    castAnimate(W_EXILE,121,1,1.33f);
+    castAnimate(W_EXILE,23,1,1);
+    assert(sample(&body,p,o,W_EXILE).clip->action==23);
+    castAnimate(W_EXILE,-1,1,0);
+    world.combat=false;
 }
 
 static void staged(unsigned appearance) {
@@ -224,14 +257,14 @@ static void stunts(void) {
     assert(castPlaying(W_FIRST,1201));
     s=sample(&body,p,o,W_FIRST);
     assert(worldTake(s.clip) && tracks(&body,NULL,s.clip));
-    pose(&body,s,NULL);
+    pose(&body,s,NULL,NULL);
     float start[3],end[3];
     skinPoint(body.skin,start);
     assert(fabsf(start[0]-24.54f)<2 && fabsf(start[1]+27.32f)<2);
     world.clock+=12;
     s=sample(&body,p,o,W_FIRST);
     assert(!castPlaying(W_FIRST,1201) && worldTake(s.clip));
-    pose(&body,s,NULL);
+    pose(&body,s,NULL,NULL);
     skinPoint(body.skin,end);
     assert(hypotf(end[0]-start[0],end[1]-start[1])>1);
     castStunt(W_FIRST,NULL);
@@ -270,7 +303,7 @@ static void forceCage(void) {
     for (int open=0;open<=1;open++) {
         const Clip *clip=findClip(&rig,open ? OPENED : CLOSED);
         assert(clip && tracks(&rig,NULL,clip));
-        pose(&rig,(Sample){clip,0},NULL);
+        pose(&rig,(Sample){clip,0},NULL,NULL);
         int frame=0,glow=0,field=0;
         for (unsigned i=0;i<rig.mesh->parts;i++) {
             const Part *p=rig.parts+i;
@@ -343,8 +376,9 @@ int main(int argc, char **argv) {
     assert(!fseek(f,7,SEEK_SET) && !castOpen(f,bytes-1));
     assert(!fseek(f,7,SEEK_SET) && castOpen(f,bytes));
     assert(ftell(f)==7+(long)bytes);
-    world=(World){.objects=object,.count=W_FIRST+5,.module="001ebo"};
+    world=(World){.objects=object,.count=W_FIRST+5,.module="001ebo",.leader=W_EXILE};
     walking(reference);
+    channel(136); channel(91);
     opening(W_DOOR,71,0);
     opening(W_DOOR,77,0);
     opening(W_PLACEABLE,39,2);

@@ -218,6 +218,9 @@ void worldFeat(uint32_t actor,uint32_t target,int feat) {
 void worldVisual(uint32_t actor,WorldPos pos,int effect,float duration) {
     if (hooks.effect) hooks.effect(actor,pos,effect,duration);
 }
+void worldBeam(uint32_t source,int node,uint32_t target,WorldPos pos,int effect,float duration) {
+    if (hooks.beam) hooks.beam(source,node,target,pos,effect,duration);
+}
 
 void worldRequest(Request cmd) {
     if (game.pending==COUNT(game.requests)) { worldFault("event overflow",cmd.name,cmd.kind); return; }

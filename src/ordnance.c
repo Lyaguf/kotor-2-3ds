@@ -16,8 +16,25 @@ static Burst bursts[MAX_BURSTS];
 static unsigned first,count;
 static C3D_Tex glow;
 
+enum { MAX_BEAMS=16, MAX_IMPACTS=24, STEPS=12, FORK=4,
+       BEAM_VERTICES=(2*STEPS+FORK+2)*6, IMPACT_VERTICES=10*6 };
+typedef struct {
+    uint32_t source,target;
+    WorldPos at;
+    Point origin;
+    int node;
+    float start,seconds,attached;
+    u32 color;
+    bool electric;
+} Beam;
+typedef enum { SPARK, AURA, WAVE, CLOUD } Shape;
+typedef struct { uint32_t target; WorldPos at; float start; u32 color; Shape shape; } Impact;
+static Beam beams[MAX_BEAMS];
+static Impact impacts[MAX_IMPACTS];
+static unsigned beamCount,impactCount;
+
 bool ordnanceOpen(void) { return glowInit(&glow); }
-void ordnanceReset(void) { count=0; }
+void ordnanceReset(void) { count=beamCount=impactCount=0; }
 void ordnanceClose(void) {
     if (glow.data) C3D_TexDelete(&glow);
     glow=(C3D_Tex){0};
@@ -32,6 +49,76 @@ const char *ordnanceBurst(Point center,int effect) {
     if (count<MAX_BURSTS) ++count;
     else first=(first+1)%MAX_BURSTS;
     return b->sound;
+}
+
+// The visualeffects table is sparse. These are script IDs, not row indices.
+bool ordnanceImpact(uint32_t target,WorldPos at,int effect) {
+    u32 color;
+    Shape shape=AURA;
+    switch (effect) {
+        case 1007: case 1008: case 1021: case 1028: case 1035: case 1036: case 2067:
+            color=0xff994d; shape=SPARK; break;
+        case 1001: case 1005: case 1019: case 9008: color=0x9cff63; break;
+        case 1003: case 1004: case 1006: case 1009: case 1041: case 1042: case 1043:
+            color=0xfd46be; shape=CLOUD; break;
+        case 1014: case 1017: case 1018: case 2007: case 3001:
+            color=0xffdd94; shape=WAVE; break;
+        case 9005: case 9006: case 9007: color=0x6773ff; shape=WAVE; break;
+        case 1012: case 1032: case 4036: case 4037:
+            color=0x64abff; shape=SPARK; break;
+        case 1031: case 1033: case 1034: case 1040: case 2008: case 2025: case 9009:
+            color=0xff89ca; shape=CLOUD; break;
+        case 9003: case 9004: case 9011: case 9012: case 9013: case 2024:
+            color=0x594aff; break;
+        case 1010: case 1011: case 1015: case 1020: case 1022: case 1025: case 1026: case 1027:
+        case 2004: case 2031: case 2064: case 9000: case 9001: case 9002:
+            color=0xffdb55; break;
+        default: return false;
+    }
+    // Linked effects can apply an impact multiple times to the same target.
+    for (unsigned i=0;i<impactCount;i++)
+        if (target!=W_INVALID && impacts[i].target==target && impacts[i].shape==shape &&
+            impacts[i].start==world.clock) return true;
+    if (impactCount<MAX_IMPACTS)
+        impacts[impactCount++]=(Impact){target,at,world.clock,color,shape};
+    return true;
+}
+
+const char *ordnanceBeam(uint32_t source,int node,uint32_t target,WorldPos at,int effect,float duration) {
+    if (!worldGet(source) || beamCount==MAX_BEAMS) return NULL;
+    Beam *b=&beams[beamCount++];
+    *b=(Beam){.source=source,.node=node,.target=target,.at=at,.start=world.clock,
+              .seconds=duration>0 ? duration : .7f,.attached=-1,.color=0xff8649,.electric=true};
+    const char *sound="v_pro_lightning";
+    switch (effect) {
+        case 2026: case 2029: b->color=0xd636ed; b->electric=false; sound="v_bem_drainlife"; break;
+        case 2027: case 2028: case 2065: b->color=0xffe251; sound="v_bem_droiddisbl"; break;
+        case 2049: case 2050: b->color=0xffb03d; sound="v_bem_ionray"; break;
+        case 2051: b->color=0xffef99; b->electric=false; sound="v_bem_coldray"; break;
+        case 2052: b->color=0xffdd7e; sound="v_bem_stunray"; break;
+        case 2053: b->color=0x1d68ff; b->electric=false; sound="v_bem_flamespray"; break;
+        case 2037: case 2038: case 2061: case 2066: break; // Lightning, Storm, Shock
+        default: b->electric=false; sound=NULL; break;
+    }
+    // One sound per discharge, even when Storm hits a roomful of enemies.
+    for (unsigned i=0;i+1<beamCount;i++)
+        if (beams[i].source==source && beams[i].start==world.clock) return NULL;
+    return sound;
+}
+
+bool ordnanceEmitting(uint32_t actor) {
+    for (unsigned i=0;i<beamCount;i++)
+        if (beams[i].source==actor && beams[i].node!=BODY_CHEST) return true;
+    return false;
+}
+void ordnanceAttach(uint32_t actor,Point head,Point right,Point left) {
+    for (unsigned i=0;i<beamCount;i++) {
+        Beam *b=beams+i;
+        if (b->source!=actor || b->node==BODY_CHEST) continue;
+        // The stock castout1 gesture extends the left hand.
+        b->origin=b->node==BODY_HEAD ? head : b->node==BODY_RIGHT ? right : left;
+        b->attached=world.clock;
+    }
 }
 
 typedef struct { Vertex *v; unsigned used; Point right,up; } Stream;
@@ -92,14 +179,101 @@ static void burst(Stream *s,const Burst *b) {
         drawBatch(s,start,0xffffff|((u32)(255*(1-t/.48f))<<24));
     }
 }
+static Point center(uint32_t actor,WorldPos at) {
+    const WorldObject *o=worldGet(actor);
+    if (o) at=o->pos;
+    float height=o && o->type==W_CREATURE ? (o->race==5 ? .68f : 1.05f) : .15f;
+    return (Point){at.x,at.y,at.z+height};
+}
+
+static void impact(Stream *s,const Impact *v) {
+    unsigned start=s->used;
+    Point p=center(v->target,v->at);
+    float t=(world.clock-v->start)/.72f;
+    if (v->shape==WAVE) {
+        float r=.25f+2.6f*t;
+        quad(s,p,(Point){r,0,0},(Point){0,r,0},true);
+        sprite(s,p,.45f,.45f);
+    } else {
+        float radius=v->shape==SPARK ? .12f+.78f*t : .42f;
+        if (v->shape==AURA) {
+            p.z+=1.3f*t-.65f;
+            quad(s,p,(Point){.61f,0,0},(Point){0,.61f,0},true);
+        } else if (v->shape==CLOUD) p.z+=.45f;
+        sprite(s,p,.65f,.7f);
+        for (int i=0;i<8;i++) {
+            Point q=offset(p,circle[i],radius);
+            q.z+=(i%3-1)*(.18f+.3f*t);
+            sprite(s,q,.08f,.18f);
+        }
+    }
+    drawBatch(s,start,v->color|((u32)(255*(1-t))<<24));
+}
+
+// Sample the horizontal falloff through the centre of the glow texture.
+// The width vector lies in the camera plane, perpendicular to the segment.
+static void ribbon(Stream *s,Point a,Point b,float radius) {
+    Point d={b.x-a.x,b.y-a.y,b.z-a.z};
+    float x=d.x*s->right.x+d.y*s->right.y,y=d.x*s->up.x+d.y*s->up.y+d.z*s->up.z;
+    float scale=radius/sqrtf(x*x+y*y+.000001f);
+    Point w=offset(offset((Point){0},s->right,-y*scale),s->up,x*scale);
+    Vertex l={.pos=offset(a,w,-1),.uv={.01f,.5f}},r={.pos=offset(a,w,1),.uv={.49f,.5f}};
+    Vertex u={.pos=offset(b,w,-1),.uv={.01f,.5f}},v={.pos=offset(b,w,1),.uv={.49f,.5f}};
+    Vertex *out=s->v+s->used;
+    out[0]=l; out[1]=r; out[2]=v; out[3]=v; out[4]=u; out[5]=l;
+    s->used+=6;
+}
+static void discharge(Stream *s,const Beam *b) {
+    float age=world.clock-b->start;
+    Point p=b->attached==world.clock ? b->origin : center(b->source,(WorldPos){0});
+    Point q=center(b->target,b->at),d={q.x-p.x,q.y-p.y,q.z-p.z};
+    Point path[STEPS+1];
+    path[0]=p; path[STEPS]=q;
+    // Local, quantized noise: pausing freezes the arc and rendering never
+    // consumes a gameplay die roll.
+    u32 seed=(u32)(age*24)+31*b->target+997*b->source;
+    float width=fminf(.28f,.06f+.04f*sqrtf(d.x*d.x+d.y*d.y+d.z*d.z));
+    for (int j=1;j<STEPS;j++) {
+        Point v=offset(p,d,(float)j/STEPS);
+        seed=1664525u*seed+1013904223u;
+        Point dir=circle[b->electric ? seed>>29 : ((u32)(age*20)+j)%8];
+        path[j]=offset(offset(v,s->right,width*dir.x),s->up,width*dir.y);
+    }
+    unsigned start=s->used;
+    for (int j=0;j<STEPS;j++) ribbon(s,path[j],path[j+1],.11f);
+    if (b->electric) {
+        Point prev=path[4];
+        for (int j=1;j<=FORK;j++) {
+            Point v=offset(path[j+4],s->up,-width*j*.75f);
+            ribbon(s,prev,v,.044f);
+            prev=v;
+        }
+    }
+    sprite(s,p,.33f,.33f); sprite(s,q,.54f,.54f);
+    float fade=fminf(1,(b->seconds-age)*8);
+    drawBatch(s,start,b->color|((u32)(235*fade)<<24));
+    start=s->used;
+    for (int j=0;j<STEPS;j++) ribbon(s,path[j],path[j+1],.035f);
+    drawBatch(s,start,0xffffff|((u32)(225*fade)<<24));
+}
 unsigned ordnanceDraw(const C3D_Mtx *vp,const MineView *view,Vertex *vertices,unsigned capacity) {
     while (count && world.clock-bursts[first].start>=.8f) {
         first=(first+1)%MAX_BURSTS;
         --count;
     }
+    for (unsigned i=0;i<beamCount;) {
+        if (world.clock-beams[i].start>=beams[i].seconds || !worldGet(beams[i].source))
+            beams[i]=beams[--beamCount];
+        else ++i;
+    }
+    for (unsigned i=0;i<impactCount;) {
+        if (world.clock-impacts[i].start>=.72f) impacts[i]=impacts[--impactCount];
+        else ++i;
+    }
     unsigned mines=capacity/MINE_VERTICES;
     if (mines>view->count) mines=view->count;
-    if (!mines && (!count || capacity<BURST_VERTICES)) return 0;
+    if (!mines && (!count || capacity<BURST_VERTICES) && (!beamCount || capacity<BEAM_VERTICES) &&
+        (!impactCount || capacity<IMPACT_VERTICES)) return 0;
     C3D_FVec f=vp->r[3];
     float h=sqrtf(f.x*f.x+f.y*f.y);
     Point right=h>.0001f ? (Point){f.y/h,-f.x/h,0} : (Point){1,0,0};
@@ -125,6 +299,10 @@ unsigned ordnanceDraw(const C3D_Mtx *vp,const MineView *view,Vertex *vertices,un
     C3D_AlphaTest(false,GPU_ALWAYS,0);
     C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_COLOR);
     C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE,GPU_ONE,GPU_ZERO);
+    for (unsigned j=0;j<beamCount && s.used+BEAM_VERTICES<=capacity && C3D_GetCmdBufUsage()<.86f;j++)
+        discharge(&s,beams+j);
+    for (unsigned j=0;j<impactCount && s.used+IMPACT_VERTICES<=capacity && C3D_GetCmdBufUsage()<.86f;j++)
+        impact(&s,impacts+j);
     for (unsigned j=0;j<count && s.used+BURST_VERTICES<=capacity && C3D_GetCmdBufUsage()<.86f;j++)
         burst(&s,&bursts[(first+j)%MAX_BURSTS]);
     if (mines) {

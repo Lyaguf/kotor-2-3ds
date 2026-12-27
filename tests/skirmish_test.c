@@ -226,6 +226,28 @@ static void rangedRound(bool droid) {
     skirmishStep(.05f);
     assert(!skirmishEngaged() && !area.actors[pc].attack && !area.actors[pc].action);
 }
+static unsigned arcs;
+static void shockBeam(uint32_t source,int node,uint32_t target,WorldPos at,int effect,float duration) {
+    assert(source!=worldPC() && worldGet(source) && node==BODY_HAND && target==worldPC());
+    assert(at.x==position(target).x && effect==2066 && duration==1);
+    ++arcs;
+}
+static void shock(void) {
+    reset();
+    hooks.beam=shockBeam;
+    uint32_t caster=actor(1,5),target=worldPC();
+    WorldObject *o=worldGet(caster),*victim=worldGet(target);
+    o->spells[43/32]|=1u<<(43%32);
+    o->level=o->levels[0]=10;
+    o->fp=o->maxFP=100;
+    victim->hp=victim->maxHP=100;
+    int cost=effectsCost(caster,43);
+    assert(cost>0 && effectsCast(caster,43,target));
+    assert(arcs==1 && o->fp==100-cost && victim->hp<100);
+    int hp=victim->hp;
+    o->fp=0;
+    assert(!effectsCast(caster,43,target) && arcs==1 && victim->hp==hp);
+}
 int main(int argc,char **argv) {
     assert(argc==2);
     FILE *f=fopen(argv[1],"rb");
@@ -237,6 +259,7 @@ int main(int argc,char **argv) {
     assert(droid && mira && memcmp(droid,mira,32*32*sizeof(*droid)));
     recovery(); encounter(); miningLaser(); opponents(); scriptOrder(); scriptedParty();
     rangedRound(false); rangedRound(true); bash(); spawnScaling();
+    shock();
     skirmishExit(); worldExit(); plotFree(); fclose(f);
     return 0;
 }

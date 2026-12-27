@@ -14,7 +14,7 @@
 // touched by this frame cannot be evicted until the next GPU frame fence.
 enum { MESH_LIMIT = 3*1024*1024, IMAGE_LIMIT = 2*1024*1024, TAKE_LIMIT = 1536*1024,
        MAX_BONES = 512, MAX_JOINTS = 1024, STREAM_COUNT = 65536, VISIBLE = 128,
-       WALK = 300, RUN, DIE, OPENED, OPENED2, CLOSED, OPENING2, CLOSING2, ON, OFF, DEFAULT, BUSTED };
+       FORCE_CAST = 121, WALK = 300, RUN, DIE, OPENED, OPENED2, CLOSED, OPENING2, CLOSING2, ON, OFF, DEFAULT, BUSTED };
 typedef struct { char magic[4]; uint32_t directory, bindings, suits, meshes, images, names; } CastHeader;
 typedef struct { uint16_t type, appearance; char ref[20], module[12]; uint32_t suit; } Binding;
 typedef struct { uint16_t mesh, texture; } Piece;
@@ -252,6 +252,10 @@ void castAnimate(uint32_t id, int animation, float speed, float duration) {
     const WorldObject *obj = worldGet(id);
     if (!bank.play || !obj || id>=W_LIMIT) return;
     Playback *p = state(id,obj);
+    // An ordinary reaction must not cancel the channel. Death, knockdown
+    // and scripted interruptions still replace the gesture immediately.
+    if (p->action==FORCE_CAST && world.clock-p->started<p->duration &&
+        (animation==CAST_HIT || animation==CAST_DEFLECT || animation==CAST_DODGE)) return;
     // Repeated DLG cues continue across subtitles, silent links and camera cuts.
     if (animation>=1000 && p->action==animation && p->looping && world.inDialog) return;
     p->action = animation;
@@ -458,6 +462,17 @@ static void advance(Playback *p, const WorldObject *o) {
     p->clock = world.clock;
 }
 
+static bool combatStance(uint32_t id) {
+    return world.combat && ((world.objects[id].flags & WF_HOSTILE) || partyActor(id));
+}
+
+static Sample stance(const Rig *r,const Playback *p,int action,uint32_t id) {
+    const Clip *c = action==19 && p->style ? findClip(r,605+p->style*10) : NULL;
+    if (!c) c = findClip(r,action);
+    if (!c && action) c = findClip(r,0);
+    return (Sample){c, c && c->seconds>0 ? fmodf(world.clock+id*.37f,c->seconds) : 0};
+}
+
 static Sample sample(const Rig *r, Playback *p, const WorldObject *o, uint32_t id) {
     const Clip *c;
     if (p->action>=0) {
@@ -478,7 +493,8 @@ static Sample sample(const Rig *r, Playback *p, const WorldObject *o, uint32_t i
                          !(o->flags&WF_DEAD) && !p->motion;
             if (cut || (cue && p->looping) || sustain ||
                 (p->duration>0 ? t<p->duration : key<=c->seconds)) {
-                if (key>c->seconds) key=cut && !p->looping ? c->seconds :
+                // CST1 contains castout1, the short windup, not a looping take.
+                if (key>c->seconds) key=p->action==FORCE_CAST || (cut && !p->looping) ? c->seconds :
                     c->seconds>0 ? fmodf(key,c->seconds) : 0;
                 return (Sample){c,key};
             }
@@ -513,16 +529,13 @@ static Sample sample(const Rig *r, Playback *p, const WorldObject *o, uint32_t i
         action = o->animation;
     } else if (world.inDialog && world.speaker==id) action = 5;
     else if (world.inDialog && world.listener==id) action = 2;
-    else if (world.combat && ((o->flags & WF_HOSTILE) || partyActor(id))) action = 19;
+    else if (combatStance(id)) action = 19;
     if (transition>=0 && (c=findClip(r,transition))) {
         float t = world.clock-p->changed;
         if (o->type==W_DOOR && (o->flags&WF_OPEN)) p->openingUntil=p->changed+c->seconds;
         if (t<c->seconds || !findClip(r,action)) return (Sample){c,fminf(t,c->seconds)};
     }
-    c = action==19 && p->style ? findClip(r,605+p->style*10) : NULL;
-    if (!c) c = findClip(r,action);
-    if (!c && action) c = findClip(r,0);
-    return (Sample){c, c && c->seconds>0 ? fmodf(world.clock+id*.37f,c->seconds) : 0};
+    return stance(r,p,action,id);
 }
 
 static bool tracks(const Rig *r, const Rig *head, const Clip *clip) {
@@ -586,7 +599,34 @@ static Matrix compose(const Matrix *a, const Matrix *b) {
     return result;
 }
 
-static void pose(const Rig *r, Sample s, const Matrix *mount) {
+typedef struct { unsigned first,end; float weight,turn[MAX_BONES][4]; } Gesture;
+
+static void rotation(const Bone *bone,float time,float q[4]) {
+    const Track *turn=bank.channels[bone->name].turn;
+    if (turn) interpolate(turn,time,q);
+    else memcpy(q,bone->rot,sizeof(bone->rot));
+}
+
+static void prependTurn(const float a[4],float q[4]) {
+    float w=q[0],x=q[1],y=q[2],z=q[3];
+    q[0]=a[0]*w-a[1]*x-a[2]*y-a[3]*z;
+    q[1]=a[0]*x+a[1]*w+a[2]*z-a[3]*y;
+    q[2]=a[0]*y+a[2]*w+a[3]*x-a[1]*z;
+    q[3]=a[0]*z+a[3]*w+a[1]*y-a[2]*x;
+}
+
+// Accumulate the rotation above the shoulders. Weapon stances turn the
+// pelvis sideways, so copying local arm keys alone can aim across the room.
+static void globalTurn(const Rig *r,unsigned index,float time,float q[4]) {
+    q[0]=1; q[1]=q[2]=q[3]=0;
+    for (;index!=UINT16_MAX;index=r->bones[index].parent) {
+        float a[4];
+        rotation(r->bones+index,time,a);
+        prependTurn(a,q);
+    }
+}
+
+static void pose(const Rig *r, Sample s, const Matrix *mount,const Gesture *gesture) {
     for (uint32_t i=0; i<r->mesh->bones; ++i) {
         const Bone *b=r->bones+i;
         const Channels a=s.clip ? bank.channels[b->name] : (Channels){0};
@@ -596,6 +636,13 @@ static void pose(const Rig *r, Sample s, const Matrix *mount) {
             for (int k=0; k<3; ++k) pos[k]=b->pos[k]+pos[k]*s.clip->scale;
         } else memcpy(pos,b->pos,sizeof(pos));
         if (a.turn) interpolate(a.turn,s.time,q); else memcpy(q,b->rot,sizeof(q));
+        if (gesture && i>=gesture->first && i<gesture->end) {
+            const float *g=gesture->turn[i];
+            float dot=q[0]*g[0]+q[1]*g[1]+q[2]*g[2]+q[3]*g[3];
+            float u=gesture->weight,v=1-u;
+            if (dot<0) u=-u;
+            for (int k=0;k<4;k++) q[k]=v*q[k]+u*g[k];
+        }
         if (a.scale) interpolate(a.scale,s.time,&scale);
         if (a.alpha) interpolate(a.alpha,s.time,bank.alpha+i); else bank.alpha[i]=b->alpha;
         float w=q[0], x=q[1], y=q[2], z=q[3];
@@ -611,6 +658,44 @@ static void pose(const Rig *r, Sample s, const Matrix *mount) {
         const Joint *j=r->joints+i;
         bank.palette[i]=compose(bank.pose+j->bone,&j->inverse);
     }
+}
+
+static bool bodyPose(const Rig *r,const Rig *head,Sample *s,const Playback *p,uint32_t id) {
+    if (!tracks(r,head,s->clip)) return false;
+    unsigned first=r->mesh->hook[0],hand=r->mesh->hook[2],n=r->mesh->bones;
+    if (!s->clip || s->clip->action!=FORCE_CAST || p->duration<=0 || first>=n || hand>=n) {
+        pose(r,*s,NULL,NULL);
+        return true;
+    }
+
+    // CST1 stores a depth-first tree. Animate only the common upper-body
+    // subtree, keeping the feet and hips in the character's normal stance.
+    while (first!=hand && first<n && hand<n) {
+        if (first>hand) first=r->bones[first].parent;
+        else hand=r->bones[hand].parent;
+    }
+    if (first>=n || r->bones[first].parent==UINT16_MAX) {
+        pose(r,*s,NULL,NULL);
+        return true;
+    }
+    static Gesture g;
+    g.first=first;
+    float elapsed=world.clock-p->started;
+    g.weight=fminf(1,fminf(elapsed/.12f,(p->duration-elapsed)/.22f));
+    globalTurn(r,first,s->time,g.turn[first]);
+    for (g.end=first+1;g.end<n && r->bones[g.end].parent!=UINT16_MAX && r->bones[g.end].parent>=first;g.end++)
+        rotation(r->bones+g.end,s->time,g.turn[g.end]);
+
+    // Loading the stance can evict the previous take. Only sampled keys,
+    // never pointers into the take cache, survive this boundary.
+    *s=stance(r,p,combatStance(id) ? 19 : 0,id);
+    if (!tracks(r,head,s->clip)) return false;
+    float parent[4];
+    globalTurn(r,r->bones[first].parent,s->time,parent);
+    for (int k=1;k<4;k++) parent[k]=-parent[k];
+    prependTurn(parent,g.turn[first]);
+    pose(r,*s,NULL,&g);
+    return true;
 }
 
 static inline float transformPoint(const float row[4], const float v[3]) {
@@ -874,11 +959,15 @@ static int choose(Choice *selected, MineView *view, const C3D_Mtx *vp, Point eye
     return n;
 }
 
+static Point attachment(unsigned bone,WorldPos pos,float c,float s) {
+    const Matrix *hook=bank.pose+bone;
+    float x=hook->m[0][3],y=hook->m[1][3];
+    return (Point){pos.x+c*x-s*y,pos.y+s*x+c*y,pos.z+hook->m[2][3]};
+}
 static void recordMuzzle(Playback *p, const Mesh *m, WorldPos pos, float yaw) {
     if (m->muzzle >= m->bones) return;
-    const Matrix *hook=bank.pose+m->muzzle;
-    float x=hook->m[0][3], y=hook->m[1][3], c=cosf(yaw), s=sinf(yaw);
-    p->muzzle=(WorldPoint){pos.x+c*x-s*y,pos.y+s*x+c*y,pos.z+hook->m[2][3]};
+    Point at=attachment(m->muzzle,pos,cosf(yaw),sinf(yaw));
+    p->muzzle=(WorldPoint){at.x,at.y,at.z};
     p->muzzleTime=world.clock;
 }
 
@@ -904,7 +993,7 @@ static void drawObject(uint32_t id, const C3D_Mtx *vp, int transform) {
     }
     if (total>STREAM_COUNT-bank.used) return;
     Sample anim=sample(rigs,p,o,id);
-    if (!tracks(rigs,rigs[1].mesh ? rigs+1 : NULL,anim.clip)) return;
+    if (!bodyPose(rigs,rigs[1].mesh ? rigs+1 : NULL,&anim,p,id)) return;
     C3D_Mtx matrix=*vp;
     WorldPos pos={0};
     float yaw=0;
@@ -916,13 +1005,19 @@ static void drawObject(uint32_t id, const C3D_Mtx *vp, int transform) {
         Mtx_RotateZ(&matrix,yaw,true);
     }
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER,transform,&matrix);
-    pose(rigs,anim,NULL);
     recordMuzzle(p,body,pos,yaw);
+    if (ordnanceEmitting(id)) {
+        float c=cosf(yaw),sine=sinf(yaw);
+        Point anchor[3];
+        for (int i=0;i<3;i++) anchor[i]=body->hook[i]<body->bones ?
+            attachment(body->hook[i],pos,c,sine) : (Point){pos.x,pos.y,pos.z+1};
+        ordnanceAttach(id,anchor[0],anchor[1],anchor[2]);
+    }
     Matrix hooks[3];
     for (int i=1; i<4; ++i) if (rigs[i].mesh) hooks[i-1]=bank.pose[body->hook[i-1]];
     drawPiece(rigs,s->piece[0].texture,o,&matrix);
     for (int i=1; i<4; ++i) if (rigs[i].mesh) {
-        pose(rigs+i,i==1 ? anim : (Sample){0},hooks+i-1);
+        pose(rigs+i,i==1 ? anim : (Sample){0},hooks+i-1,NULL);
         if (i==2) recordMuzzle(p,rigs[i].mesh,pos,yaw);
         drawPiece(rigs+i,s->piece[i].texture,o,&matrix);
     }
